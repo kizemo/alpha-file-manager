@@ -6138,3 +6138,174 @@ RESTORED_BYTE_IDENTICAL=true
 - 未做 **OS 级键盘注入**（§2.8 第 664-668 行），本轮按键走的是 CDP `Input.dispatchKeyEvent`，只到「Chromium 输入管线」这一层。
 - 未跑 accept 构建；未跑 `npm run check`（**产品源码零改动**，只新增 `.superpowers/sdd/b71/*` 与两份 docs）。
 - **未升版本号（仍 3.24.2）、未打包、未动 `release\`、未发版**；`target\release\alpha-file-manager.exe` 现在是**带 45777 调试端口**的包，下次发版构建会重建，**不得直接把它当发布产物**。
+
+## 四十八、批次 72：「已渲染大结果集」条件第一次真被构造出来 —— 布局开销候选判死
+
+**背景**：批次 71 把 W-19 残留②（渲染进程 CDP 回包停摆）的成因收窄到只剩「已渲染大结果集布局开销」一类，但那一轮的 `rows=0` 是**判据缺陷**造成的（`rows` 选择器取的是 `[data-testid="global-search-result-row"]`，全仓 `src/` 侧 **0 命中**；真实行 DOM 是 `.global-search-result-list__row`）。⇒ 批次 71 的结论「这一类条件根本没被构造」**本身不成立** —— 它只是没找到行，不是没有行。本批把这一类**真正造出来**再测，并按预写判据给结论。
+
+**1. 判据先修正（带对照）**
+
+- 保留批次 71 的死选择器作对照项 `rowsDeadB71`，同时新增三条真实口径：`rowsClass`（`.global-search-result-list__row`）、`rowsRole`（`[role="option"]`）、`rowsIndex`（`:data-index`）—— 三者互相印证，且 `rowsDeadB71` 恒为 0 ⇒ 既修正了批次 71 的判据缺陷，又留下「旧判据为何恒 0」的鉴别力证据。
+- 构造手段（此前从未做过）：点 `.global-search-toolbar-button__button` 开面板 → 聚焦 `.global-search-view__input` → CDP `Input.dispatchKeyEvent` 逐字符输入 → 轮询等行数稳定。
+- 结果行**无虚拟化**：`src/modules/global-search/components/global-search-result-list.vue` 用 `v-for="(entry, index) in props.entries"` 全量渲染（对照：文件浏览器走 `src/composables/use-vertical-virtual-list.ts`）⇒ 渲染行数 = DOM 节点量，成本必然随结果数上升。
+- 跑前自查修掉一个会**静默读成 0 行**的探针缺陷：`Runtime.evaluate` 对 async 表达式必须带 `awaitPromise: true`，否则回包是空对象。
+
+**2. 装置**（新增 `.superpowers/sdd/b72/`）
+
+- `b72-probe.mjs`（26,187 B，纯 ASCII，`node --check` 通过）：沿用批次 71 的 `Cdp` 口径（180s 超时、超时记数据点不中止、页面内 rAF + 50ms timer 双心跳、`replyLagMs = clientRecvIso - pageIso`），新增 DOM 普查 + 面板构造阶段 + 可配置结果上限。
+- `b72-setlimit.cjs`（1,720 B）：`set` / `restore` 写 / 还原 `globalSearch.resultLimit`（扁平点号键、UTF-8 无 BOM）。
+- `b72-run.ps1`（5,119 B，纯 ASCII）：STEP0 杀实例 → STEP1 备份 `user-settings.json` → STEP2 写夹具 → STEP3 用 `.superpowers/sdd/b58/b58-launch-cdp-sandbox.ps1` 起隔离桌面 → STEP4 `--once` 冒烟 → STEP5 全量探针 → STEP6 杀实例 → STEP7 逐字节还原；按 `-Tag` 归档 `b72-probe.<tag>.json/.jsonl`、`b72-shot0.<tag>.png`、`b72-run-<tag>.log`。
+- 夹具走**文件**不走设置界面：界面上的 NumberField 会把值 clamp 回 500，文件路径更确定、可逐字节回滚。
+- **复用批次 71 的调试包**（`src-tauri\target\release\alpha-file-manager.exe` = 86,167,552 B / mtime 2026-11-27 09:32:18，内嵌 `--remote-debugging-port=45777`）⇒ 本批零构建、零重打包。⚠ 该 exe 仍带调试端口，**不得当发布产物**。
+
+**3. 三档实测**（同机、同索引、同查询 `a,1,e`，只改结果上限）
+
+| 档 | 设置 limit | 实际渲染行数 | DOM 节点 | `Runtime.enable` / `Page.enable` | 往返 p50 / p95 / max | `replyLagMs` p50 / max | rAF 最大空洞 | timer 最大空洞 | 按键 p50 / p95 / max | 13 样本 失败 / 超时 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| N0 对照 | 50 | **100** | 4,727 | 24 / 1 ms | 16 / 129 / 129 ms | 4 / 40 ms | **63.8 ms** | 177 ms | 19 / 33 / 47 ms | 0 / 0 |
+| N1 产品上限 | 500 | **994** | 14,223 | 21 / 3 ms | 71 / 219 / 219 ms | 15 / 79 ms | **450.1 ms** | 618.8 ms | 49 / 119 / 185 ms | 0 / 0 |
+| N2 越界诊断 | 2,000 | **3,988** | 46,421 | 25 / 4 ms | 44 / 216 / 216 ms | 29 / 79 ms | **1,825.4 ms** | 2,161.5 ms | 52 / 211 / 317 ms | 0 / 0 |
+
+- 三档**零样本失败、零超时、零截图失败**；`fromSurface:false` 三帧 p50 = 669 / 703 / 899 ms（栅格成本只随画面缓慢上升）；截图 in-flight 时心跳 p95 = 114 / 214 / 191 ms（**不随行数单调恶化**）。
+- 同期负载三档一致：`indexed_item_count=1,008,638`、`index_size_bytes=136,065,042`、`is_scan_in_progress=false`、`is_committing=false`、`scan_phase=idle` ⇒ 档间差只由「渲染行数」一项驱动。
+
+**4. 界面级证据（人工读图，不是 DOM 计数）**
+
+- `.superpowers/sdd/b72/b72-shot0.n0.png`：搜索面板自报「在 5 个索引上找到 **100** 项」，选项面板「结果限制」= **50**。
+- `.superpowers/sdd/b72/b72-shot0.n1.png`：自报「在 6 个索引上找到 **994** 项」，「结果限制」= **500**，结果列表铺满整列（`/sfm:` 156 项分组 + 多个云盘分组）。
+- `.superpowers/sdd/b72/b72-shot0.n2.png`：自报「在 6 个索引上找到 **3988** 项」，「结果限制」= **2,000**（`/sfm:` 996 项）。
+- 面板自报条数与 DOM 行数**逐档一致**（100 / 994 / 3988）⇒ 构造条件成立且可定量控制。
+
+**5. 判定**
+
+- **「已渲染大结果集布局开销」判死**（候选①），三条理由：
+  1. **量级不匹配**：产品支持的最大规模（N1 = 994 行）布局开销 = 一次渲染约 450 ms 的主线程空洞，与批次 56 / W-11 观察到的**约 120 s** 回包停摆差**两个数量级以上**。
+  2. **越界档也不产生停摆**：N2 把空洞推到 **1.83 s**（秒级），CDP 通道依然**零失败零超时**、往返 p95 216 ms、`replyLagMs` max 79 ms ⇒ 布局开销到了秒级，也只是「主线程卡一下」，**造不出「回包停摆」**。
+  3. **批次 56 的停摆点（`Page.enable` / `Runtime.enable`）在最大档位仍是毫秒级**：N2 档 3,988 行铺满时 `Runtime.enable=25 ms` / `Page.enable=4 ms`，截图后重新 enable 亦为 2 / 2 ms ⇒ 「停摆发生在 enable 上」这一观测与「结果集大小」不相关。
+- **残留②的成因仍未定位**，候选面由 3 类收窄为 **2 类**：**② commit 阶段**（`is_committing=true`）、**③ 单目录病态条目数**；两者**本批都没验**，不在本批结论范围内。
+- W-19 残留②**不能写「已闭合」** —— 本批得到的是「候选①被证伪」，不是「成因已知」。
+
+**6. 附带发现（两处口径问题，均未改代码）**
+
+- **「结果限制 N 条」实际渲染约 2N 条**：索引查询与优先路径查询**各自**取 `limit` 上限再合并去重（`src/stores/runtime/global-search.ts:386-394`、`:425-431`、`:468-487`）⇒ 设置 500 ⇒ 实渲染 994 行，设置 50 ⇒ 100 行。设置项文案（"Maximum number of best-matching results to display"）与实际渲染条数**不一致** ⇒ 属产品口径待拍板项，本批不改。
+- **后端不把 limit 夹到 500**：W-13 记的「服务端硬上限 500」在 `global_search_query` 这条路上**不成立** —— 设置 2,000 实得 3,988 条（每源 2,000）。前端 NumberField 仍把上限锁在 500（`src/constants/index.ts:24` `MAX_RESULT_LIMIT=500`），**越界只有手改设置文件才能到达** ⇒ 用户正常操作路径下渲染规模硬顶 = 994 行。
+
+**7. 坑**
+
+- `Runtime.evaluate` 对 async 表达式**必须**带 `awaitPromise: true`，否则静默返回空对象 → 判据读成 0（本次在跑前自查里修掉）。
+- **0 命中只能说明判据写错，不能说明「没有渲染」**：批次 71 的 `[data-testid="global-search-result-row"]` 在 `src/` 侧 0 命中，真值在 `.global-search-result-list__row`。
+- 冒烟（`--once`）会把结果集留在页面上 ⇒ 全量档的 `census_before` 天然非 0，探针因此给出 `CENSUS_NOT_ZERO_BEFORE`；该 verdict 是**装置顺序**造成的，不是缺陷，读数时以各档 `rows*` 字段为准。
+- 改设置前必须先杀实例（应用退出会把内存状态写回 `user-settings.json`）⇒ runner 固定顺序：杀 → 备份 → 写 → 跑 → 杀 → 逐字节还原（实测还原后 7,881 B = 备份，`globalSearch.resultLimit` 键**已消失**，与批次 55「键不存在 ⇒ 取默认 50」互证）。
+- `fromSurface:true` 与 `false` 的耗时不可混算（差约 1.75×），对照必须分组统计。
+
+**8. 附：本批同时落地接力装置（relay-port）**
+
+- 装置已装进本仓（`docs/relay/*`、`docs/AGENT-RELAY.md`、`docs/RELAY-SOP.md`、`docs/RELAY-ADAPTATION.md`，`AGENTS.md` 追加托管块），安装器判定 `INSTALL_VERDICT=PASS`；起链口径为「用户在本项目会话内说一句激活语」⇒ **链的每一环 `workspace_dir` 都落在本仓内**，不在外层目录。
+
+**未做 / 未验证**
+
+- 候选②（commit 阶段）、候选③（单目录病态条目数）**仍未验**。
+- 未做 **OS 级键盘注入**（§2.8 第 664-668 行）；按键走的是 CDP `Input.dispatchKeyEvent`。
+- N2 是**越界诊断档**，只用于确认「布局开销随行数单调放大但造不出停摆」，**不作产品结论依据**；产品口径下的结论只用 N0 / N1。
+- 产品源码**零改动**（本批只新增 `.superpowers/sdd/b72/*` 与 docs），故未跑 `npm run check`；未升版本号（仍 3.24.2）、未打包、未动 `release\`、未发版。
+- 「结果限制实际渲染约 2N 条」与「后端不限 500」两处**只记录未修**（前者属产品口径待拍板，后者需订正 W-13 旧结论）。
+
+## 四十九、批次 73：W-19 残留② 候选②/③ 的条件构造（四档全 INCONCLUSIVE）+ 链收口与第 4 环人工补写
+
+**本节来源声明（先说，因为它决定怎么读这一节）**：本节由**项目外监督会话**（workspace 不在本仓）按家规 §B「`status != running` ⇒ 不接力、正常收尾」**人工补写**，**不是接力链的产出**。补写纪律：只写 `docs/`，**完全不碰 `docs/relay.json`** —— 不改 `status`、不 `append_stage`、不走 `relay-ledger.ps1` 提交，以保证 append-only 审计链不被项目外会话污染。台账在收口后**逐字节未变**（SHA256 见 §12）。
+
+### 1. 本轮目标
+
+批次 72（§四十八）把 W-19 残留②（渲染进程 CDP 回包停摆）的候选面从 3 类压到 **2 类**：**② commit 阶段**（`is_committing=true`）与 **③ 单目录病态条目数**。批次 73 的任务是**把这两类条件第一次真正构造出来**再测，并按**预写判据**给结论 —— 不是再收窄一次候选面。
+
+### 2. 计划与四阶段职责
+
+`docs/plan-2026-11-27-batch73-candidates-23.md` §3 定四阶段：① 盘查（服务端/前端入口盘点）；② 实现（探针 + runner）；③ 四档实测；④ 收口（写本节 + `open-items` 批次 73 末行 + 按结论更新 W-19 残留②）。**链只跑到阶段 3**，第 4 阶段由本节补（原因见 §9）。
+
+### 3. 装置（阶段 2 产出）
+
+- `.superpowers/sdd/b73/b73-probe.mjs` **48,519 B**，纯 ASCII，`node --check` 通过：沿用 b71/b72 口径（180 s 超时、页面内 rAF + 50 ms timer 双心跳、`replyLagMs = clientRecvIso - pageIso`、超时记数据点不中止），新增 `--expect-entries` 就绪判据与 **commit 窗口观测**（status 通道）。
+- `.superpowers/sdd/b73/b73-run.ps1` **24,760 B**，纯 ASCII：杀实例 → 备份 → 写夹具 → 隔离桌面起包 → `--once` 冒烟 → 全量 → 杀实例 → 逐字节还原。
+- `.superpowers/sdd/b73/b73-scope.md`：本轮范围与**预写判据**（先写判据再跑，防止事后凑结论）。
+- 复用批次 71 的调试包（内嵌 `--remote-debugging-port=45777`）；本批另构建一次以留 `b73-build.log`（292,351 B）。⚠ 该 exe 带调试端口，**不得当发布产物**。
+
+### 4. 四档实测（阶段 3）
+
+| 档 | 构造条件 | renderer 样本 | p95 / max (ms) | `replyLagMs` p95 / max | `maxRafGap` (ms) | backend / status 通道 | verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **C-good** | 扫描期 + 小结果集 | n=6001 / ok=6001 | 55 / 1440 | 24 / — | 443.6 | `indexed=200`、`elapsed=431ms` | `INCONCLUSIVE scan_not_observed_by_status_channel` |
+| **C-bad** | 扫描期 + commit 期 | n=2286 | 13 / 340 | 6 / — | 522.1 | `outcome=Failed`、`indexed=0`；status 通道 **1864 采样 / 73.7 s / 0 超时**，`sawScanInProgress=true`、**`sawCommitting=false`** | `INCONCLUSIVE commit_window_not_observable_from_render_process` |
+| **D-good** | 单目录 200 条（自造夹具）open | n=79 | 50 / 131 | 12 / — | 601.7 | `totalRows` 小、`entriesMatch=true` | `INCONCLUSIVE between_thresholds` |
+| **D-bad** | 30000 条 open | n=512 | 25 / 256 | 7 / — | 368.2 | `totalRows=30000`、`visibleRows=23`、`entriesMatch=true` | `INCONCLUSIVE between_thresholds` |
+
+### 5. 判定：四档全 INCONCLUSIVE，但**失败原因不同**（本轮真正的方法论收获）
+
+1. **C 档的失败是观测通道缺口，不是阴性结论**：C-bad 的 status 通道 **1864 采样 / 73.7 s / 0 超时**，却 `sawCommitting=false` ⇒ 探针**根本没摸到被测对象**。「0 超时」看起来像「通道健康 ⇒ 没问题」，实际是「没测到」。这是「**判红与判绿的信息量不对称**」的又一处实证：判绿必须先问「探针真的执行到被测对象了吗」。
+2. **D 档的失败是阈值边界，不是缺陷**：四次 `maxRafGap` 落在 **368–602 ms**，全部越过 `maxRafGap < 200 ms` 的绿线 ⇒ 在 30000 行规模下这条阈值**可能不现实**，判据本身需要重新标定，**不能据此判红**。
+3. 因此 **W-19 残留② 既不写「已闭合」，也不写「判死」**：候选项仍是 ② commit 阶段 / ③ 单目录病态条目数。本轮得到的是「**条件已构造、成因未定**」，比批次 72 多的只是「构造手段已跑通」。
+
+### 6. 门禁
+
+`npm run check` = **`Test Files 343 passed (343)` / `Tests 3692 passed (3692)` / `Duration 167.25s`**（`b73-check.log`，16,403 B）。
+
+### 7. 阶段 3 留给下一轮的四条订正（直接可用，避免重踩）
+
+- `--expect-entries` 必须取**直接子项**，**不是**递归计数（递归计数会让夹具判据失效）；
+- readiness 判据需 `hasVueApp && (hasStore || hasBreadcrumbs)`，单项不足以判定页面就绪；
+- **不得**把 `start_scan` 的 invoke resolve 当作「扫描结束」—— 它只表示命令已被接收；
+- 冷启动可能需要 **241 s**；**门禁不得与构建/实验并发**（首跑曾因 rustc 内存压力**静默 exit 1**）。
+
+### 8. 夹具教训（三条，都是实际踩过的）
+
+- `F:\b183\boost` 递归 **16,965** 条（**294 是直接子项**）⇒ 不是有效的「好样本」，把它当小规模对照会得到错误结论；
+- `C:\evid\node_modules` **不可用**：`/node_modules` 是**内建 ignore 路径**（`src-tauri/src/global_search/ignore.rs:27`），索引根本不收；
+- `%TEMP%` 同坑（同样被 ignore 规则排除）；控制档最终用**自造夹具** `C:\Users\Duanyi\afm-b73-fixture\small`（200 条）。
+
+### 9. 链收口事实（本节为什么存在）
+
+- **2026-11-27T15:18:35.8969493+08:00**，用户会话 `mvs_6405169d8e7e4630a15a3d7b177591f6` 裁决收口为 **`status=blocked`**（家规：命中人工验收点即停链写 `blocked`）。
+- **15:21:37**，父会话**越界重投**第 4 环替代实例 `mvs_d8de4950f001439ab03cbae029aa24ce`；该实例已 `session_interrupt`（aborted）+ 归档，**零副作用**。
+- 收口后台账现状：`status=blocked`、`current_stage=4`、`max_stages=6`、`stages` **只有 1..3（全 done）**、`next_session_id` **残留**指向已归档的 `mvs_d7ac457eaf5b43d7b679020246343887`。
+- 结论：**第 4 环（closeout）职责从未由链执行** ⇒ 本节与 `open-items` 末行是**人工补齐**的；补齐口径见本节开头。
+
+### 10. 本轮同时产出的另一份文档
+
+`docs/bugreport-2026-11-27-relay-port.md`（14,712 B）：**relay-port 装置缺陷报告**，面向维护方，5 条 + 1 附注 —— ① `next_session_id` 无法清空且静默失败（含「回落取死指针登记执行者」的二次伤害）② `blocked` 分支打印 `WARN` 却 `exit 3`（标签与行为相反）③ `set_status` 无 allowlist ④ 缺悬空态检测 ⑤ spawn 驱动不读台账 `status` ⑥ 旧 schema 无 `chain_id`/`host_project`/`initiator_session`。其中 ② 一条源于本会话自己的一次误判（曾据 `WARN` 断言「启动器对 blocked 只告警不拦」），回读 `start-relay.ps1:272` 的 `exit 3` 后**结论翻转**，已就地订正并写进报告。
+
+### 11. 未做 / 未验证
+
+- **候选② 的 commit 窗口仍未观测到**（§5 第 1 条）—— 本轮不是「验过但阴性」，是「没测到」。
+- **候选③ 实际上没有被单独构造**：D 档构造的是**大总数**（`totalRows=30000`，`visibleRows=23`），**不是单目录条目数异常**。「单目录病态」是否等价于「大总数」本身是个未验证假设，下一轮必须先把这个区分做出来。
+- 未做 **OS 级键盘注入**（§2.8）；未升版本号（仍 **3.24.2**）、未打包、未动 `release\`、未发版。
+- 本轮**未跑** `cargo test --lib`（只改探针与 runner，产品源码零改动，故只跑 `npm run check`）。
+- `codex` / `openclaw` 真链**从未实测**。
+
+### 12. 证据指纹（2026-11-27 盘上回读，非摘要转抄）
+
+| 文件 | 字节 | SHA256 前 16 |
+| --- | --- | --- |
+| `.superpowers/sdd/b73/b73-run-c.log` | 35,970 | `2E0EC2A137A57B01` |
+| `.superpowers/sdd/b73/b73-run-d.log` | 19,535 | `E4C6780B9BC601FB` |
+| `.superpowers/sdd/b73/b73-check.log` | 16,403 | `6DE1DFC05ED1F89E` |
+| `.superpowers/sdd/b73/b73-probe.c-good.json` | 21,537,477 | `6C42067F71E6D61E` |
+| `.superpowers/sdd/b73/b73-probe.c-bad.json` | 7,865,218 | `FF9F61719A049CD5` |
+| `.superpowers/sdd/b73/b73-probe.d-good.json` | 94,639 | `A973757F718AD7CE` |
+| `.superpowers/sdd/b73/b73-probe.d-bad.json` | 498,390 | `7D24658B61C37F3B` |
+| `.superpowers/sdd/b73/b73-build.log` | 292,351 | `FD078384A39B6D5E` |
+
+台账与锁：`docs/relay.json` **12,716 B / SHA256 `E78B45E66932B0597D67B0267BA25F36AEEEEEF94F3E0FEB53E80EEABFBFE1C4`**（收口后未变）；`docs/relay/.relay.lock` **不存在**（无 owner，链未运行）。
+
+### 13. 重开条件
+
+见 `docs/relay/PARENT-STATUS.md` §八。**`status` 改回 `running` 只有人能做** —— `relay-ledger.ps1:350` 对该写入直接 `Fail 'status_running_is_human_only'`。若日后由人重开第 4 环，正确回写序列是：先 `append_stage`（`id=4`、**显式写本环自己的** `session_id`，否则闸门会回落到 `next_session_id` 那条死指针）⇒ 第二次 commit 做 `stage_done=4` + `stage_fields` + `notes_append` + `ledger_docs_append`；四阶段齐后 `set_status=done`，**不起第 5/6 环**。
+
+### 14. 收口后补正（2026-11-27 二次盘上回读；订正 §5 与 §11）
+
+本节在第 4 环人工补写之后追加，**只追加不改前文**，供批次 74 直接取用。
+
+1. **§5 第 1 条只说到一半**：C-bad 的 `sawCommitting=false` 不是「探针没摸到」，而是**后端 commit 阶段自己失败了**。`b73-probe.c-bad.json` 的 `lastStatus.raw` 原文要点：`last_scan_outcome=failed`、`last_scan_duration_ms=73754`、`last_scan_indexed_item_count=60000`，但 `indexed_item_count=0`、`scan_indexed_item_count=0`、`index_is_valid=false`、`index_size_bytes=1675`；`last_scan_error` = `Failed to open file for read: 'FileDoesNotExist("<isolated root>\.index.staging.1795753292719.527272\2c640be353d6400187e02c2e82c80d3c.fieldnorm")'`（前缀为 Windows `\\?\` 长路径形式，`<isolated root>` = `C:\Users\Duanyi\afm-b73-isolated\c-bad\data\global-search`）。⇒ 扫描跑满 73.7 s、分段写入 6 万条之后，**在把 staging 合并成正式索引时读不到自己刚写的 `.fieldnorm`**，整次扫描作废。commit 窗口从未成立 ⇒ 「观测不到 `is_committing`」是**必然结果**，不是探针缺陷。
+2. **装置侧已排除**：`.superpowers/sdd/b73/b73-run.ps1` 全文**不含 `staging` 字样**（按名清理不可能发生）；四个样本各用独立 root（`c-good`/`c-bad`/`d-good`/`d-bad` 互不相交，见 `:461`、`:484`），且启动前整目录清空（`:196-201`）。⇒ 这次文件缺失发生在**产品自己的 commit 路径**上。
+3. **成因仍未定（不得写成「已定位」）**，候选至少三条：① 两次 commit 并发、互相清掉对方尚未合并的 staging 文件；② 分段写入还没落盘就被合并读取；③ 条目数到 6 万量级时某类分段文件（`.fieldnorm`/`.idx`/`.pos`）写入提前返回。三条都需要**单变量**实验。
+4. **§11「未做 / 未验证」补一条**：这条 commit 阶段失败**未获编号、不属于任何既有 W 项**，此前只出现在本节与 `docs/open-items-2026-11-24.md` 的批次 73 行里。批次 74 应先给它编号，否则会被误当成 W-19 的子现象漏掉。
+5. **§4 的 D 档数据要按「鉴别力」重读，不是按「接近阈值」重读**：`d-good`（10 条目小目录）`maxRafGap=601.7 ms`、`d-bad`（30,000 条目）`368.2 ms` ⇒ **小样本反而比大样本差 1.6 倍**，而两者 `p95ReplyLag` 仅 12 / 7 ms、`entriesMatch=true`。同一判据在两个相差三个数量级的对象上给出**反向**结果 ⇒ 越线的是 `thresholds.green.rafGapMs=200` 的标定，不是列表实现。批次 74 必须先重标定绿线（或改用同机基线分位数），否则后续每一批都会稳定产出 `between_thresholds` 这类零信息结论。
+6. **判据层面的教训**：`between_thresholds` 只有在「好样本判绿、坏样本判红」同批复现时才有信息量；本轮**好样本先越线**，说明该判据从未通过鉴别力自检（好/坏各跑一次、0 命中不能当生效证据）。
