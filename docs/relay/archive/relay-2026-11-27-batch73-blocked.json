@@ -1,0 +1,131 @@
+{
+  "goal": "批次 73",
+  "plan_doc": "docs\\plan-2026-11-27-batch73-candidates-23.md",
+  "stage_titles": null,
+  "workspace_dir": "F:\\soft\\00selfmade\\filemanager\\sigma-file-manager",
+  "auto_relay": true,
+  "max_stages": 6,
+  "started_at": "2026-11-27T11:05:23.3456012+08:00",
+  "started_by": "start-relay.ps1",
+  "protocol": "docs\\AGENT-RELAY.md",
+  "adaptation_note": "docs\\RELAY-ADAPTATION.md",
+  "concurrency": "relay-lock.ps1 (atomic CreateNew) + one in_progress stage at a time",
+  "next_stage_target": "批次 73",
+  "model_policy": {
+    "preferred": "minimax/MiniMax-M3",
+    "fallback_day": "custom_provider:provider-aa5659/auto",
+    "fallback_night": "custom_provider:provider-aa5659/deepseek-v4.1-flash-1017",
+    "fallback_day_window": "08:00-19:00 Asia/Shanghai",
+    "fallback_night_window": "19:01-08:00 Asia/Shanghai",
+    "effort_note": "session_create has no effort field; never pass it."
+  },
+  "human_checkpoints": [
+    "git commit / push / tag",
+    "release or distribution of artifacts",
+    "deletion or overwrite of user data",
+    "changes to user level hooks or provider config",
+    "paid, quota, account or permission decisions",
+    "ambiguous or contradictory acceptance criteria",
+    "write set conflict with a concurrent session"
+  ],
+  "stop_conditions": [
+    "all acceptance criteria closed and gate green",
+    "human checkpoint hit -> status=blocked",
+    "current_stage > max_stages with every stage done -> status=done (chain complete)",
+    "current_stage > max_stages with an open blocked_on item -> status=blocked",
+    "same acceptance failed twice -> status=blocked",
+    "two consecutive stages over the tool call budget -> status=blocked"
+  ],
+  "stages": [
+    {
+      "id": 1,
+      "title": "scope inventory and acceptance criteria",
+      "session_id": "mvs_15c3adda39274d099b04bcf8108ea2de",
+      "result": "scope_ready",
+      "artifact": ".superpowers/sdd/b73/b73-scope.md",
+      "artifact_bytes": 14104,
+      "artifact_sha16": "ea757c67501a0735",
+      "doc": "docs/relay/stage-1-inventory.md",
+      "verified": "commit_window_trigger_full_scan_only; incremental_and_index_paths_no_is_committing; index_state_43files_136065042B_1008638items; dir_census_14_entries; list_virtualized_total_rows_vs_dom_rows",
+      "not_verified": "no_cdp_sampling_run_yet; commit_window_duration_unmeasured; bad_sample_fixture_not_built; sandbox_real_machine_run_not_done",
+      "decisions_pending_stage2": "build_form; bad_sample_construction; cdp_debug_package_rebuild",
+      "status": "done",
+      "finished_at": "2026-11-27T11:18:56.0428292+08:00"
+    },
+    {
+      "id": 2,
+      "title": "implementation: CDP probe and batch runner for experiments C and D",
+      "session_id": "mvs_2ac903949ed54a168e3dbb5cf68a4e29",
+      "result": "implementation_ready",
+      "artifact": ".superpowers/sdd/b73/b73-probe.mjs",
+      "artifact_bytes": 32965,
+      "artifact_sha16": "386420A2151334D9",
+      "runner": ".superpowers/sdd/b73/b73-run.ps1",
+      "runner_bytes": 23084,
+      "runner_sha16": "ABFD500F0E4AF1C6",
+      "doc": "docs/relay/stage-2-implementation.md",
+      "doc_bytes": 11997,
+      "doc_sha16": "40125979BFFB4EEF",
+      "verified": "node_check_exit_0; probe_self_test_ok_6_of_6; runner_selftest_B73_SELFTEST_OK; fixture_bad_60000_control_200_large_36961; plan_action_B73_PLAN_OK; tauri_conf_cdp_hits_0",
+      "not_verified": "no_real_machine_cdp_sampling_yet; commit_window_duration_unmeasured; debug_build_not_compiled_yet; experiment_D_list_render_latency_unmeasured",
+      "verdict": "implementation_ready_no_verification_claims",
+      "evidence": ".superpowers/sdd/b73/b73-stage2-run.log",
+      "handoff_doc_bytes": 11997,
+      "handoff_doc_sha16": "40125979BFFB4EEF",
+      "next_stage_session": "mvs_5b72f5a424a04bec8a763ba8b10893ab",
+      "status": "done",
+      "finished_at": "2026-11-27T11:37:21.8329362+08:00"
+    },
+    {
+      "id": 3,
+      "title": "verification: experiments C and D on an isolated debug build (candidate 2 commit window, candidate 3 pathological entry count)",
+      "session_id": "mvs_5b72f5a424a04bec8a763ba8b10893ab",
+      "result": "inconclusive_both_candidates",
+      "artifact": ".superpowers/sdd/b73/b73-probe.mjs",
+      "artifact_bytes": 48519,
+      "artifact_sha16": "393413384FF373B2",
+      "runner": ".superpowers/sdd/b73/b73-run.ps1",
+      "runner_bytes": 24760,
+      "runner_sha16": "8A1B65CF20572A34",
+      "doc": "docs/relay/stage-3-verification.md",
+      "doc_bytes": 25794,
+      "doc_sha16": "646E6BABECA96F6A",
+      "verified": "experiment_C_two_real_runs_completed; C_good_verdict_INCONCLUSIVE_scan_not_observed; C_bad_verdict_INCONCLUSIVE_commit_window_not_observable; C_bad_status_channel_1864_samples_0_timeout_over_73s; C_never_saw_committing; experiment_D_two_real_runs_completed; D_bad_30000_direct_entries_all_in_virtual_list_entriesMatch_true_visibleRows_23; D_no_RED_threshold_breach_p95ReplyLag_7ms_max_256ms_maxRafGap_368ms; renderer_channel_6001_and_2286_samples_zero_timeout_zero_error; probe_self_test_6_of_6; build_exit_0_release_recent_writes_0_tauri_conf_cdp_hits_0",
+      "not_verified": "candidate_2_not_decidable_from_the_page_side_is_committing_never_readable; C_bad_backend_outcome_Failed_indexed_0_representativeness_unproven; D_only_30000_empty_files_no_thumbnails; release_build_not_exercised_SFM_E2E_DATA_DIR_debug_only; W-19_residue_2_neither_closed_nor_excluded",
+      "verdict": "inconclusive_both_candidates_no_closure",
+      "evidence": ".superpowers/sdd/b73/b73-run-c.log; .superpowers/sdd/b73/b73-run-d.log; .superpowers/sdd/b73/b73-check.log",
+      "handoff_doc_bytes": 25794,
+      "handoff_doc_sha16": "646E6BABECA96F6A",
+      "next_stage_session": "mvs_d7ac457eaf5b43d7b679020246343887",
+      "status": "done",
+      "finished_at": "2026-11-27T12:44:23.2899544+08:00"
+    }
+  ],
+  "sessions": [
+    "mvs_15c3adda39274d099b04bcf8108ea2de",
+    "mvs_2ac903949ed54a168e3dbb5cf68a4e29",
+    "mvs_5b72f5a424a04bec8a763ba8b10893ab"
+  ],
+  "ledger_docs": [
+    "docs\\relay\\stage-1-inventory.md",
+    "docs\\relay\\stage-2-implementation.md",
+    "docs\\relay\\stage-3-verification.md"
+  ],
+  "current_stage": 4,
+  "next_session_id": "mvs_d7ac457eaf5b43d7b679020246343887",
+  "notes": [
+    "batch73 stage1 scope inventory complete. artifact=.superpowers/sdd/b73/b73-scope.md bytes=14104 sha16=ea757c67501a0735. doc=docs/relay/stage-1-inventory.md. candidate2 commit window trigger = full-scan branch only (scan.rs:1122 opens, :601 closes); incremental pass and index_paths never set is_committing. candidate3 count must use data-virtual-total-rows, DOM row count is virtualized. three decisions left for stage2: build form (release+backup vs debug+isolated), bad sample construction, cdp debug package rebuild.",
+    "batch73 stage1 closed. ledger stage id=1 done, current_stage=2. docs/relay/stage-1-inventory.md amended with stage1 recommended rulings for stage2: build form = path B (debug build + SFM_E2E_DATA_DIR isolated data dir, no user index touched); bad sample = self-made fixture, 3 tiers (control 294 or 576, large 36961 natural, bad ~60000 created under C:/Users/Duanyi/afm-b73-fixture, never under TEMP); cdp debug package = patch-cdp.cjs on -> build-debug-b71.cmd -> patch-cdp.cjs off with read-back. next link session = mvs_2ac903949ed54a168e3dbb5cf68a4e29.",
+    "batch73 stage2 implementation complete. artifacts: .superpowers/sdd/b73/b73-probe.mjs bytes=32965 sha16=386420A2151334D9 and .superpowers/sdd/b73/b73-run.ps1 bytes=23084 sha16=ABFD500F0E4AF1C6. doc=docs/relay/stage-2-implementation.md bytes=11997 sha16=40125979BFFB4EEF.",
+    "batch73 stage2 verified: node --check exit 0; probe --self-test ok=true 6/6 (good->GREEN, bad->RED, middle->INCONCLUSIVE, empty->INCONCLUSIVE); runner -Action selftest B73_SELFTEST_OK; -Action fixture B73_FIXTURE_OK (bad=60000, control=200, large=36961); -Action plan B73_PLAN_OK. NOT verified: no real machine CDP sampling yet, commit window duration unmeasured, debug build not compiled yet, experiment D list render latency unmeasured. Corrections for stage3: F:\\b183\\boost is 16965 recursive entries (not 294) so it is NOT a valid good sample, the control is the self made small tier at C:\\Users\\Duanyi\\afm-b73-fixture\\small; C:\\evid\\node_modules is unusable because /node_modules is a builtin ignored path (ignore.rs:27). Build form = path B (debug build + SFM_E2E_DATA_DIR isolated root), never npm run tauri:build (it writes release/). next link session = mvs_5b72f5a424a04bec8a763ba8b10893ab.",
+    "batch73 stage2 corrections carried back into the stage1 record. (1) F:\\b183\\boost is NOT a valid control tier: stage2 measured 16965 recursive entries, the 294 in the stage1 table is a shallow direct-children count. Control tier = self-made C:\\Users\\Duanyi\\afm-b73-fixture\\small (200 entries). (2) C:\\evid\\node_modules is UNUSABLE: /node_modules is a builtin ignored path (src-tauri/src/global_search/ignore.rs:27), the whole tree is pruned, same trap class as %TEMP%. (3) fixture tiers fixed: control 200 / large 36961 natural / bad 60000 self-made. (4) build form stays path B (debug build + SFM_E2E_DATA_DIR isolated root); NEVER npm run tauri:build, it writes release/ and this batch forbids it. Source: docs/relay/stage-2-implementation.md; docs/relay/stage-1-inventory.md section 6.2 amended.",
+    "batch73 stage3 verification complete. doc=docs/relay/stage-3-verification.md bytes=25794 sha16=646E6BABECA96F6A. evidence bytes/sha16: b73-run-c.log 35970/2E0EC2A137A57B01; b73-run-d.log 19535/E4C6780B9BC601FB; b73-check.log 16403/6DE1DFC05ED1F89E; b73-probe.c-good.json 21537477/6C42067F71E6D61E; b73-probe.c-bad.json 7865218/FF9F61719A049CD5; b73-probe.d-good.json 94639/A973757F718AD7CE; b73-probe.d-bad.json 498390/7D24658B61C37F3B; b73-build.log 292351/FD078384A39B6D5E.",
+    "batch73 stage3 verdicts (thresholds untouched): C-good=INCONCLUSIVE scan_not_observed_by_status_channel (renderer n=6001 ok=6001 p95=55 max=1440 p95ReplyLag=24 maxRafGap=443.6; backend indexed=200 elapsed=431ms). C-bad=INCONCLUSIVE commit_window_not_observable_from_render_process (renderer n=2286 p95=13 max=340 p95ReplyLag=6 maxRafGap=522.1; status channel 1864 samples 0 timeout over 73.7s sawScanInProgress=true sawCommitting=false; backend outcome=Failed indexed=0). D-good open n=79 p95=50 max=131 p95ReplyLag=12 maxRafGap=601.7 verdict INCONCLUSIVE between_thresholds. D-bad open n=512 p95=25 max=256 p95ReplyLag=7 maxRafGap=368.2 totalRows=30000 visibleRows=23 entriesMatch=true verdict INCONCLUSIVE between_thresholds. No RED breach in either experiment. Gate green: Test Files 343 passed (343); Tests 3692 passed (3692); Duration 167.25s. Corrections for stage4: --expect-entries must be DIRECT children not recursive; readiness gate needs hasVueApp && (hasStore || hasBreadcrumbs); never treat start_scan invoke resolve as scan end; cold start can need 241s so raise the ready timeout; gate must not run concurrently with a build or an experiment (first run died silently exit 1 under rustc memory pressure). W-19 residue 2 stays OPEN: candidate 2 page-side is_committing is unreachable, candidate 3 recommended for downgrade but NOT written as disproven. next link session = mvs_d7ac457eaf5b43d7b679020246343887.",
+    "blocked_closure 2026-11-27: chain closed as blocked by explicit user decision. Root cause: stage 4 link session mvs_d7ac457eaf5b43d7b679020246343887 ended with status=error and never wrote its stage record or its docs, so current_stage stays 4 while stage 4 is not done. This ledger predates B24 so it carries no chain_id / host_project / initiator_session fields, and the start-relay.ps1 under docs/relay is the stale 35754-byte copy. next_session_id cannot be cleared through relay-ledger.ps1 because that key is only written when non-empty; therefore status=blocked is the authoritative signal and next_session_id=mvs_d7ac457eaf5b43d7b679020246343887 is a stale pointer that must be ignored. The four link sessions of this chain were archived on 2026-11-27. docs/relay.json is untracked by git. sha256 before this commit: C75D26C7B8FD4110E6BD9F8C1F173FD63BBAE2E620509853521D706EBE4C69BC (11513 bytes)."
+  ],
+  "blocked_on": [
+    "stage_4_link_session_error session=mvs_d7ac457eaf5b43d7b679020246343887 status=error no_stage4_record_written chain_cannot_advance decision_needed=resume_stage4_or_close_chain recorded=2026-11-27T15:20+08:00 by=mvs_6405169d8e7e4630a15a3d7b177591f6 user_approved=close_as_blocked"
+  ],
+  "status": "blocked",
+  "updated_at": "2026-11-27T15:18:35.8969493+08:00"
+}

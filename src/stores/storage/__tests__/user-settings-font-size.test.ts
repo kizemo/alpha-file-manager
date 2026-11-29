@@ -104,6 +104,7 @@ function createBootstrap(theme: Theme): StartupStorageFileBootstrap {
     },
     schemaVersion: USER_SETTINGS_SCHEMA_VERSION,
     error: null,
+    recovery: null,
   };
 }
 

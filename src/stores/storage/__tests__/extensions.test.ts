@@ -116,6 +116,7 @@ describe('extensions storage shared binaries', () => {
       },
       schemaVersion: null,
       error: null,
+      recovery: null,
     });
 
     expect(lazyStoreGetMock).not.toHaveBeenCalled();

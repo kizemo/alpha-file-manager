@@ -108,6 +108,7 @@ function createBootstrap(language?: LocalizationLanguage): StartupStorageFileBoo
     },
     schemaVersion: USER_SETTINGS_SCHEMA_VERSION,
     error: null,
+    recovery: null,
   };
 }
 

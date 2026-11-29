@@ -75,6 +75,7 @@ function createBootstrap(data: Record<string, unknown>) {
     data,
     schemaVersion: null,
     error: null,
+    recovery: null,
   };
 }
 
