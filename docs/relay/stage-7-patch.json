@@ -1,0 +1,25 @@
+{
+  "stage_done": 7,
+  "stage_fields": {
+    "session_id": "mvs_3b80961228094fe596c554914d3c5356",
+    "model": "minimax/MiniMax-M3",
+    "result": "AFM port of upstream #660 (420732e4): restore corrupt settings/workspaces from .backup at startup. Rust-side recovery runs after migrate and before start_preload; criterion = serde_json parse to Object; .backup/.corrupt archive; archive failure does not abort recovery; never refuses startup; remote-credentials.json excluded; cross-platform atomic write in utils.rs re-exported via windows_installation.rs; frontend resetToDefaults preferred. 37 product files (5 Rust + 3 frontend + 17 locale packs x4 keys + 12 test files). Mutation acceptance 9/9 PASS (rejudge + narrowed re-runs, byte-exact restore). Write-set audit baseline 169 -> 184 lines, NEW=15 GONE=0. Final gates green: cargo 1822 passed / 0 failed / 5 ignored; vitest 362 files / 3888 tests exit 0. Also fixed a fragile file_lock test (hold 8s -> 30s constant) unrelated to the feature but stably blocking the gate. Backend recovery logic covered by cargo + mutation; no real-device UI acceptance required.",
+    "evidence_dir": ".superpowers\\sdd\\b90"
+  },
+  "append_stage": {
+    "id": 8,
+    "title": "batch91 upstream-579-650-653",
+    "deliverable": "AFM port of the upstream directory-size trio #579 (5bccf209) + #650 (a21aab1c) + #653 (c8852e74) per plan section 3.7 and batch table row 91.",
+    "acceptance": "Implement the three directory-size features; pass ts / eslint / targeted vitest / cargo full; mutation acceptance with exactly-one-red named target per round and byte-exact restore; write-set audit; conclusion doc landed before the final full vitest."
+  },
+  "bump_current_stage": true,
+  "sessions_append": ["mvs_3b80961228094fe596c554914d3c5356"],
+  "notes_append": [
+    "Stage 7 (batch 90) closed green. Recovery is Rust-side and runs after migrate / before start_preload; it never refuses startup and excludes remote-credentials.json. Atomic write is cross-platform in utils.rs, re-exported by windows_installation.rs.",
+    "Mutation discipline: 3 first-round failures were re-run with narrowed mutations (not relaxed criteria); each round exactly one red = named target; files restored byte-exact (sha256 match). Orchestration deviation from every-round-green is documented in stage-7-inventory.md.",
+    "run-gate.cmd exit-code caveat: call node.exe gives unreliable ERRORLEVEL (green log but EXITCODE=1); call npm.cmd is reliable. Targeted re-runs use the npm channel; green is judged by Test Files/Tests log lines, exit code only corroborates.",
+    "file_lock fragile test fixed (hold 8s -> 30s constant > wait_for_holder 20s cap); unrelated to batch 90 feature but stably blocked the gate, so fixed in-write-set and disclosed in inventory section 7.",
+    "Next ring is stage 8 / batch 91 (upstream #579+#650+#653 directory-size trio). Prompt ready at docs/relay/next-relay-prompt.txt; READ FIRST points to stage-7-inventory.md and plan section 3.7."
+  ],
+  "ledger_docs_append": ["docs\\relay\\stage-7-inventory.md"]
+}

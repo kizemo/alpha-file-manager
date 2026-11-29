@@ -342,6 +342,21 @@
         "thumbnailSizeLarge": "Large",
         "thumbnailSizeXLarge": "Extra large"
       },
+      "defaultTerminal": {
+        "title": "डिफ़ॉल्ट टर्मिनल",
+        "description": "चुनें कि टर्मिनल में खोलें किस टर्मिनल को खोले।",
+        "systemDefault": "सिस्टम डिफ़ॉल्ट",
+        "custom": "कस्टम",
+        "command": "कमांड",
+        "commandPlaceholder": "पथ या कमांड, जैसे kitty",
+        "arguments": "आर्ग्युमेंट",
+        "argumentsPlaceholder": "--working-directory {placeholder}",
+        "argumentsHint": "फ़ोल्डर पथ के लिए {placeholder} का उपयोग करें। पथ शेल से नहीं, आर्ग्युमेंट के रूप में जाता है। इसे छोड़ने पर टर्मिनल उसी फ़ोल्डर में शुरू होता है।",
+        "notInstalled": "यह टर्मिनल इंस्टॉल नहीं है। उपलब्ध होने तक टर्मिनल में खोलें सिस्टम डिफ़ॉल्ट का उपयोग करेगा।",
+        "commandNotFound": "यह कमांड नहीं मिली।",
+        "commandInvalid": "टर्मिनल कमांड मान्य नहीं है।",
+        "argumentsInvalid": "आर्ग्युमेंट में बंद नहीं हुआ उद्धरण है।"
+      },
       "startupPage": {
         "title": "स्टार्टअप पेज",
         "description": "ऐप शुरू होने पर कौन सा पृष्ठ दिखाना है चुनें।",
@@ -486,7 +501,13 @@
       "muteVideoPreviewByDefault": "डिफ़ॉल्ट रूप से वीडियो पूर्वावलोकन म्यूट करें",
       "muteVideoPreviewByDefaultDescription": "फ़ोल्डर ब्राउज़ करते समय अप्रत्याशित ऑडियो से बचने के लिए जानकारी पैनल पूर्वावलोकन में वीडियो को स्वचालित रूप से म्यूट करता है।",
       "autoplayVideoPreview": "वीडियो पूर्वावलोकन स्वचालित रूप से चलाएं",
-      "autoplayVideoPreviewDescription": "जब आप कोई वीडियो फ़ाइल चुनते हैं, तो जानकारी पैनल पूर्वावलोकन में प्लेबैक शुरू करता है।"
+      "autoplayVideoPreviewDescription": "जब आप कोई वीडियो फ़ाइल चुनते हैं, तो जानकारी पैनल पूर्वावलोकन में प्लेबैक शुरू करता है।",
+      "autoPreviewFileTypes": "स्वचालित पूर्वावलोकन",
+      "autoPreviewFileTypesDescription": "वे फ़ाइल प्रकार जिनका पूर्वावलोकन चुनते ही लोड हो जाता है। बिना चुने प्रकार \"पूर्वावलोकन लोड करें\" बटन दिखाते हैं।",
+      "autoPreviewMaxSize": "बड़ी फ़ाइल की सीमा",
+      "autoPreviewMaxSizeDescription": "इससे बड़ी PDF और पूरे आकार में दिखाई जाने वाली छवियाँ लोड होने के बजाय \"पूर्वावलोकन लोड करें\" बटन दिखाती हैं, ताकि नाम बदलने या ले जाने के लिए चुनना तेज़ रहे।",
+      "autoPreviewSizeOption": "{size} MB",
+      "autoPreviewNoLimit": "कोई सीमा नहीं"
     },
     "addressBar": {
       "addressBarActions": "पता बार क्रियाएँ",
@@ -989,6 +1010,7 @@
     "infoPanelPreview": "info, panel, preview, image, thumbnail, memory, original, video, mute, autoplay",
     "performance": "performance, memory, quick view, print, window, launch, preload",
     "fileView": "फ़ाइल दृश्य, बॉक्स चयन, खींचकर चयन, सूची, ग्रिड, अंतर, padding, folder, folders, first, top, sort, sorting, order, ordering, list, files, file, directory, directories, group, grouping, view, precedence",
+    "defaultTerminal": "टर्मिनल, कंसोल, शेल, कमांड, डिफ़ॉल्ट, टर्मिनल में खोलें",
     "tabsWorkspaces": "टैब, वर्कस्पेस, बंद, अंतिम टैब, डिफ़ॉल्ट टैब",
     "defaultDirectory": "होम, locations, यह पीसी, कंप्यूटर, ड्राइव, डिफ़ॉल्ट फ़ोल्डर, नया टैब, कस्टम पथ",
     "startupPage": "स्टार्टअप पेज, स्टार्टअप, लॉन्च पर खोलें, होम, त्वरित पहुँच, नेविगेटर, अंतिम पृष्ठ, पुनर्स्थापित, पेज",
@@ -1183,6 +1205,12 @@
     "createdNLinks": "0 लिंक बनाए गए | 1 लिंक बनाया गया | {n} लिंक बनाए गए | {n} लिंक बनाए गए",
     "createdNOfNLinks": "{total} में से {created} लिंक बनाए गए",
     "linkCreationPartialFailureDescription": "{count} लिंक विफल रहे। पहली त्रुटि: {error}",
+    "storageRestoredFromBackup": "सहेजा गया डेटा बैकअप से पुनर्स्थापित किया गया",
+    "storageRestoredFromBackupDescription": "कुछ सहेजा गया डेटा खराब हो गया था। इसे ऐप के पिछली बार शुरू होने पर बने बैकअप से पुनर्स्थापित किया गया, इसलिए हाल के बदलाव गायब हो सकते हैं।",
+    "storageResetToDefaults": "सहेजा गया डेटा रीसेट किया गया",
+    "storageResetToDefaultsDescription": "कुछ सहेजा गया डेटा खराब हो गया था और कोई बैकअप उपलब्ध नहीं था, इसलिए इसे डिफ़ॉल्ट पर रीसेट कर दिया गया।",
+    "undo": "पूर्ववत करें",
+    "undoFailed": "पूर्ववत नहीं किया जा सका",
     "deletingLargeBatch": "Deleting {count} items",
     "deletingLargeBatchDetail": "{files} files · {directories} folders · {size}"
   },
@@ -1315,7 +1343,19 @@
     "openInTerminal": "टर्मिनल में खोलें",
     "noTerminalsFound": "कोई टर्मिनल नहीं मिला",
     "holdModifierForAdmin": "व्यवस्थापक के रूप में खोलने के लिए {modifier} दबाए रखें",
-    "defaultLabel": "गलती करना"
+    "defaultLabel": "गलती करना",
+    "errorTitle": "टर्मिनल नहीं खुल सका",
+    "openFailed": "टर्मिनल नहीं खुल सका",
+    "noTerminalAvailable": "कोई टर्मिनल उपलब्ध नहीं है",
+    "customCommandMissing": "कस्टम टर्मिनल के लिए कमांड दर्ज करें",
+    "customCommandInvalid": "कस्टम टर्मिनल की कमांड मान्य नहीं है",
+    "customArgumentsInvalid": "कस्टम टर्मिनल के आर्ग्युमेंट में बंद नहीं हुआ उद्धरण है",
+    "customCommandNotFound": "कस्टम टर्मिनल की कमांड नहीं मिली",
+    "selectedTerminalMissing": "चुना हुआ टर्मिनल इंस्टॉल नहीं है",
+    "adminCancelled": "व्यवस्थापक स्वीकृति रद्द कर दी गई।",
+    "adminUnavailable": "इस टर्मिनल को व्यवस्थापक के रूप में नहीं खोला जा सकता।",
+    "directoryNotFound": "निर्देशिका नहीं मिली: {path}",
+    "openedSystemDefault": "इसके बजाय सिस्टम डिफ़ॉल्ट टर्मिनल खोला गया।"
   },
   "conflict": "टकराव",
   "conflictDialog": {
@@ -1382,6 +1422,9 @@
     "videos": "वीडियो",
     "video": "वीडियो",
     "pdfPreviewFrameTitle": "PDF पूर्वावलोकन",
+    "infoPanelLoadPreview": "पूर्वावलोकन लोड करें",
+    "infoPanelPreviewDisabled": "इस फ़ाइल प्रकार के लिए स्वचालित पूर्वावलोकन बंद है",
+    "infoPanelPreviewTooLarge": "बड़ी फ़ाइल ({size})। पूर्वावलोकन अपने आप लोड नहीं होता",
     "otherFiles": "अन्य फ़ाइलें",
     "itemCount": "{count} आइटम",
     "itemCountShort": "{count} आइटम",

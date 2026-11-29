@@ -20,14 +20,18 @@ import { useWorkspacesStore } from '@/stores/storage/workspaces';
 import { useUserStatsStore } from '@/stores/storage/user-stats';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import { useUserPathsStore } from '@/stores/storage/user-paths';
-import { useDirSizesStore } from '@/stores/runtime/dir-sizes';
 import { useNavigatorIconsStore } from '@/stores/runtime/navigator-icons';
 import { useLinkMetadataStore } from '@/stores/runtime/link-metadata';
 import { useItemCountsStore } from '@/stores/runtime/item-counts';
-import { useStatusCenterStore } from '@/stores/runtime/status-center';
 import { usePlatformStore } from '@/stores/runtime/platform';
 import { useRemoteConnectionsStore } from '@/stores/storage/remote-connections';
-import { DIR_SIZE_CONSTANTS } from '@/constants';
+// FORK-MODIFICATION 2026-11-29（移植上游 19f83a92）：改用共享的前缀替换件 ——
+// 本地那份只做字面比较，只改大小写的改名会被漏掉。
+import {
+  arePathsEquivalent,
+  remapDirEntry,
+  replacePathPrefix,
+} from '@/utils/file-operation-paths';
 import normalizePath, { getPathDisplayName } from '@/utils/normalize-path';
 import { resolveNavigableItemTarget } from '@/utils/resolve-navigable-item-target';
 import {
@@ -181,11 +185,11 @@ function buildDirContentsFromEntries(path: string, entries: DirEntry[]): DirCont
   };
 }
 
-function replacePathPrefix(path: string, oldPrefix: string, newPrefix: string): string | null {
-  if (path === oldPrefix) return newPrefix;
-  if (path.startsWith(oldPrefix + '/')) return newPrefix + path.slice(oldPrefix.length);
-  return null;
-}
+/**
+ * FORK-MODIFICATION 2026-11-29（移植上游 19f83a92）：大小写改名在多数平台上
+ * 要走「先改成临时名、再改成目标名」两步。中间那个临时名**绝不能**出现在界面上。
+ */
+const TEMPORARY_RENAME_ENTRY_PREFIX = '.sfm-rename-';
 
 export function useFileBrowserNavigation(
   tab: () => Tab | undefined,
@@ -196,11 +200,9 @@ export function useFileBrowserNavigation(
   const userStatsStore = useUserStatsStore();
   const userSettingsStore = useUserSettingsStore();
   const userPathsStore = useUserPathsStore();
-  const dirSizesStore = useDirSizesStore();
   const navigatorIconsStore = useNavigatorIconsStore();
   const linkMetadataStore = useLinkMetadataStore();
   const itemCountsStore = useItemCountsStore();
-  const statusCenterStore = useStatusCenterStore();
   const platformStore = usePlatformStore();
   const remoteConnectionsStore = useRemoteConnectionsStore();
 
@@ -346,12 +348,6 @@ export function useFileBrowserNavigation(
     }
   }
 
-  function isCopyOrMoveInProgress(): boolean {
-    return statusCenterStore.activeOperations.some(
-      operation => operation.type === 'copy' || operation.type === 'move',
-    );
-  }
-
   const currentPath = ref('');
   // 批次 C2：目录条目是「一次性读出来、整体换掉」的数据，用 shallowRef
   // 只追踪 .value 本身的替换 —— 条目对象不会被套上 Vue 代理，
@@ -375,6 +371,34 @@ export function useFileBrowserNavigation(
   let readGeneration = 0;
   let silentRefreshGeneration = 0;
   let isDisposed = false;
+
+  /**
+   * FORK-MODIFICATION 2026-11-29（移植上游 19f83a92）：改名发生的那一刻，
+   * 正在飞行中的静默刷新读回来的是**旧路径**下的目录内容 —— 已经过期了。
+   * 这个计数器就是那份「过期凭据」：刷新开始时记下当前值，回来时对不上就作废。
+   *
+   * ⚠️ 上游把这个计数器放在 `workspaces` store 里（`pathRenameEpoch`），
+   * 而 `src/stores/storage/workspaces.ts` 不属于本批次的写集 ⇒ 这里在导航层自己维护，
+   * 语义与上游一致。
+   */
+  const pathRenameEpoch = ref(0);
+
+  /**
+   * 「这一次刷新要保住选区」的路径。为 `null` = 不保。
+   *
+   * 改名之后紧接着的那次刷新会把选区清掉 —— 但选区里刚刚被搬到了新路径上，
+   * 清掉就等于「改完名，条目忽然没选中」。
+   */
+  let preserveSelectionForPath: string | null = null;
+
+  /**
+   * 已经消费掉的「子条目改名」凭据 —— 同一次改名只保一次选区。
+   */
+  let consumedChildRenameToken: string | null = null;
+
+  watch(() => workspacesStore.lastRenamedPath, () => {
+    pathRenameEpoch.value += 1;
+  }, { flush: 'sync' });
 
   const readDirExistenceOptions: ReadDirOptions = {
     includeShortcutTargets: false,
@@ -708,15 +732,6 @@ export function useFileBrowserNavigation(
     nextTick(() => {
       onNavigationComplete?.(currentDirEntry.value);
     });
-
-    const dirPaths = result.entries
-      .filter(entry => entry.is_dir)
-      .slice(0, DIR_SIZE_CONSTANTS.BATCH_LIMIT)
-      .map(entry => entry.path);
-
-    if (dirPaths.length > 0 && !isCopyOrMoveInProgress() && requiresLocalDirectorySideWork(result.path)) {
-      dirSizesStore.requestSizesBatch(dirPaths);
-    }
   }
 
   function scheduleDirectoryIconPrefetch(entries: DirEntry[]): void {
@@ -760,9 +775,47 @@ export function useFileBrowserNavigation(
     workspacesStore.cacheDirectoryEntries(snapshot.path, kept);
   }
 
+  /**
+   * FORK-MODIFICATION 2026-11-29（移植上游 19f83a92）：把「大小写改名的中间态」藏起来。
+   *
+   * 大小写改名在多数平台上要走「先改成临时名、再改成目标名」两步。
+   * 若在两步之间读了一次目录，读到的就是那个临时名 —— 直接显示出去，
+   * 用户会看到一个 `.sfm-rename-xxxx` 的条目凭空冒出来。
+   */
+  function omitTemporaryRenameEntries(result: DirContents): DirContents {
+    const entries = result.entries.filter(
+      entry => !entry.name.startsWith(TEMPORARY_RENAME_ENTRY_PREFIX),
+    );
+
+    if (entries.length === result.entries.length) {
+      return result;
+    }
+
+    let dirCount = 0;
+    let fileCount = 0;
+
+    for (const entry of entries) {
+      if (entry.is_dir) {
+        dirCount += 1;
+      }
+      else {
+        fileCount += 1;
+      }
+    }
+
+    return {
+      ...result,
+      entries,
+      total_count: entries.length,
+      dir_count: dirCount,
+      file_count: fileCount,
+    };
+  }
+
   async function silentRefresh(): Promise<void> {
     const requestGeneration = ++silentRefreshGeneration;
     const startingReadGeneration = readGeneration;
+    const startingRenameEpoch = pathRenameEpoch.value;
     const refreshPath = currentPath.value;
     const refreshTabId = tab()?.id;
 
@@ -787,27 +840,21 @@ export function useFileBrowserNavigation(
         || startingReadGeneration !== readGeneration
         || currentPath.value !== refreshPath
         || currentTab?.id !== refreshTabId
+        || pathRenameEpoch.value !== startingRenameEpoch
         || (currentTab && normalizePath(currentTab.path) !== normalizePath(refreshPath))
       ) {
         return;
       }
 
-      invalidateDirectoryLinkMetadata(result);
-      invalidateDirectoryItemCounts(result);
-      primeDirectoryMetadataCaches(result, readOptions);
-      dirContents.value = result;
-      workspacesStore.cacheDirectoryEntries(result.path, result.entries);
+      // 目录大小改名会经过一个临时名 —— 别让它出现在界面上。
+      const visibleResult = omitTemporaryRenameEntries(result);
+      invalidateDirectoryLinkMetadata(visibleResult);
+      invalidateDirectoryItemCounts(visibleResult);
+      primeDirectoryMetadataCaches(visibleResult, readOptions);
+      dirContents.value = visibleResult;
+      workspacesStore.cacheDirectoryEntries(visibleResult.path, visibleResult.entries);
 
-      scheduleDirectoryIconPrefetch(result.entries);
-
-      const dirPaths = result.entries
-        .filter(entry => entry.is_dir)
-        .slice(0, DIR_SIZE_CONSTANTS.BATCH_LIMIT)
-        .map(entry => entry.path);
-
-      if (dirPaths.length > 0 && !isCopyOrMoveInProgress() && requiresLocalDirectorySideWork(result.path)) {
-        dirSizesStore.requestSizesBatch(dirPaths);
-      }
+      scheduleDirectoryIconPrefetch(visibleResult.entries);
     }
     catch {
       const currentTab = tab();
@@ -818,6 +865,7 @@ export function useFileBrowserNavigation(
         || startingReadGeneration !== readGeneration
         || currentPath.value !== refreshPath
         || currentTab?.id !== refreshTabId
+        || pathRenameEpoch.value !== startingRenameEpoch
         || (currentTab && normalizePath(currentTab.path) !== normalizePath(refreshPath))
       ) {
         return;
@@ -897,7 +945,11 @@ export function useFileBrowserNavigation(
   ) {
     const requestGeneration = ++readGeneration;
     const normalizedPath = normalizePath(path);
-    const isNewDirectory = normalizedPath !== currentPath.value;
+    // FORK-MODIFICATION 2026-11-29（移植上游 19f83a92）：改名之后紧接着的那次刷新
+    // 要保住选区 —— 选区里刚刚被搬到了新路径上，清掉就等于「改完名，条目忽然没选中」。
+    const preserveSelection = preserveSelectionForPath !== null
+      && normalizePath(preserveSelectionForPath) === normalizedPath;
+    const isNewDirectory = normalizedPath !== currentPath.value && !preserveSelection;
     const cachedContents = !forceLoading
       ? getCachedDirContentsForPath(normalizedPath)
       : null;
@@ -915,7 +967,9 @@ export function useFileBrowserNavigation(
 
     error.value = null;
 
-    onSelectionClear?.();
+    if (!preserveSelection) {
+      onSelectionClear?.();
+    }
 
     // FORK-MODIFICATION 2026-11-04：停监听只是副作用，绝不参与「什么时候能画出列表」的决策。
     // 旧实现是 `await Promise.all([loadDirectoryContents(...), stopWatching()])` ——
@@ -932,11 +986,14 @@ export function useFileBrowserNavigation(
     try {
       logDirWatcherDiag('readDir loading directory', { path: normalizedPath });
       const readOptions = createReadDirOptions(normalizedPath);
-      const result = await loadDirectoryContents(path, readOptions);
+      const loadedContents = await loadDirectoryContents(path, readOptions);
 
       if (isDisposed || requestGeneration !== readGeneration) {
         return;
       }
+
+      // 目录大小改名会经过一个临时名 —— 别让它出现在界面上。
+      const result = omitTemporaryRenameEntries(loadedContents);
 
       applyDirectoryContents(result, readOptions, {
         addToHistory,
@@ -1144,17 +1201,56 @@ export function useFileBrowserNavigation(
     }
   }
 
+  /**
+   * FORK-MODIFICATION 2026-11-29（移植上游 19f83a92）：改名之后，
+   * 屏幕上还挂着的那些条目要跟着搬到新路径（不然列表里显示的还是旧名字）。
+   */
+  function applyRenamedPathToVisibleEntries(oldPath: string, newPath: string) {
+    if (!dirContents.value) {
+      return;
+    }
+
+    const updatedDirectoryPath = replacePathPrefix(dirContents.value.path, oldPath, newPath);
+
+    if (updatedDirectoryPath && updatedDirectoryPath !== dirContents.value.path) {
+      // 目录本身被改名了 —— 旧路径下那份缓存也得作废，
+      // 否则再走回旧拼写时会拿到一份「旧名字」的陈旧列表。
+      workspacesStore.removeCachedDirectoryEntries(dirContents.value.path);
+    }
+
+    const nextEntries = dirContents.value.entries.map(entry => remapDirEntry(entry, oldPath, newPath));
+
+    dirContents.value = {
+      ...dirContents.value,
+      path: updatedDirectoryPath ?? dirContents.value.path,
+      entries: nextEntries,
+    };
+
+    workspacesStore.cacheDirectoryEntries(dirContents.value.path, nextEntries);
+  }
+
   watch(() => workspacesStore.lastRenamedPath, async (renamed) => {
     if (!renamed || !currentPath.value) return;
 
-    const updatedPath = replacePathPrefix(currentPath.value, renamed.oldPath, renamed.newPath);
+    const pathBeforeRename = currentPath.value;
+    applyRenamedPathToVisibleEntries(renamed.oldPath, renamed.newPath);
+    history.value = history.value.map(historyPath => (
+      replacePathPrefix(historyPath, renamed.oldPath, renamed.newPath) ?? historyPath
+    ));
 
-    if (updatedPath) {
-      history.value = history.value.map((historyPath) => {
-        return replacePathPrefix(historyPath, renamed.oldPath, renamed.newPath) ?? historyPath;
-      });
+    const updatedPath = replacePathPrefix(pathBeforeRename, renamed.oldPath, renamed.newPath);
 
+    if (!updatedPath || normalizePath(updatedPath) === normalizePath(pathBeforeRename)) {
+      return;
+    }
+
+    preserveSelectionForPath = updatedPath;
+
+    try {
       await readDir(updatedPath, false);
+    }
+    finally {
+      preserveSelectionForPath = null;
     }
   });
 
@@ -1173,8 +1269,32 @@ export function useFileBrowserNavigation(
   watch(() => workspacesStore.lastModifiedDirectoryPaths, async (modifiedPaths) => {
     if (!modifiedPaths || !currentPath.value) return;
 
-    if (modifiedPaths.includes(currentPath.value)) {
-      await readDir(currentPath.value, false, false, true);
+    if (modifiedPaths.some(path => arePathsEquivalent(path, currentPath.value))) {
+      const renamed = workspacesStore.lastRenamedPath;
+      const renamedParent = renamed === null ? null : getParentOfPath(renamed.newPath);
+      const renameToken = renamed === null
+        ? null
+        : `${renamed.oldPath}\0${renamed.newPath}`;
+      // 子条目改名之后紧接着的那次刷新，会把刚刚重映射到新名字上的选区清掉
+      // —— 也就是「改完名，条目忽然没选中」。所以只在这一轮刷新里保住选区。
+      const preserveChildRename = renamed !== null
+        && renamedParent !== null
+        && renameToken !== consumedChildRenameToken
+        && arePathsEquivalent(renamedParent, currentPath.value);
+
+      if (preserveChildRename) {
+        consumedChildRenameToken = renameToken;
+        preserveSelectionForPath = currentPath.value;
+      }
+
+      try {
+        await readDir(currentPath.value, false, false, true);
+      }
+      finally {
+        if (preserveChildRename) {
+          preserveSelectionForPath = null;
+        }
+      }
     }
   });
 

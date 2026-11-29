@@ -61,6 +61,9 @@ import { removeAppSplash } from '@/utils/app-splash';
 import { logInitTrace, traceInitStep } from '@/utils/init-trace';
 import { warmPathComparisonVolumeCache } from '@/utils/path-comparison-volume-cache';
 import { openNavigatorPath, preloadNavigatorRoute } from '@/utils/open-navigator-directory';
+// FORK-MODIFICATION 2026-11-29（批次 90，上游 #660）：设置/工作区在启动时可能被从备份恢复，
+// 需要给用户一个提示，否则用户只会发现「设置怎么变了」而不知道原因。
+import { showStartupStorageRecoveryNotice } from '@/stores/storage/utils/startup-storage-recovery-notice';
 import { refreshDrives } from '@/modules/home/composables/use-drives';
 import {
   persistLastRoute,
@@ -552,6 +555,12 @@ export function useInit() {
     );
 
     if (isMainWindow) {
+      runInBackgroundWithTrace(
+        'background:showStartupStorageRecoveryNotice',
+        () => showStartupStorageRecoveryNotice(),
+        'Failed to show the storage recovery notice:',
+      );
+
       await traceInitStep('shortcutsStore.init', async () => {
         shortcutsStore.init();
       });

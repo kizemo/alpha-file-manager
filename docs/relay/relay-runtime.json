@@ -1,0 +1,11 @@
+{
+  "runtime": "mcode",
+  "next_link_mode": "session_tool",
+  "stage_titles": "",
+  "spawn_rule": "Start the next link with the built-in `session_create` tool: pass only `agent_name` / `title` / `workspace_dir` (backslash absolute path) / `model` / `content`; never pass `effort` / `defer_first_turn` / `parent_session_id`.",
+  "spawn_command": "",
+  "rule_files": [
+    "AGENTS.md"
+  ],
+  "installed_at": "2026-11-27T11:04:43.2651931+08:00"
+}

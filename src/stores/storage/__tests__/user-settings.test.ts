@@ -8,7 +8,9 @@ import {
 } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { USER_SETTINGS_SCHEMA_VERSION } from '@/stores/schemas/user-settings';
+import { createDefaultTerminalSettings } from '@/utils/default-terminal';
 import {
+  USER_SETTINGS_INFO_PANEL_SHOW_CHANGED_EVENT,
   USER_SETTINGS_THEME_CHANGED_EVENT,
   useUserSettingsStore,
 } from '@/stores/storage/user-settings';
@@ -16,7 +18,12 @@ import type { StartupStorageFileBootstrap } from '@/stores/storage/utils/startup
 import type { InfusionPage, NavigatorFolderSettingsMap, Theme } from '@/types/user-settings';
 import { normalizePathForComparison } from '@/utils/file-operation-paths';
 
-type ThemeEventCallback = (event: { payload: { theme: Theme } }) => void;
+type SettingsEventCallback = (event: {
+  payload: {
+    theme?: Theme;
+    show?: boolean;
+  };
+}) => void;
 
 const {
   emitMock,
@@ -32,7 +39,7 @@ const {
   lazyStoreSetMock: vi.fn(),
   lazyStoreGetMock: vi.fn(),
   listenMock: vi.fn(),
-  themeEventCallbacks: new Map<string, ThemeEventCallback>(),
+  themeEventCallbacks: new Map<string, SettingsEventCallback>(),
   webviewSetZoomMock: vi.fn(),
 }));
 
@@ -105,6 +112,7 @@ function createUserSettingsBootstrap(theme: Theme): StartupStorageFileBootstrap 
     },
     schemaVersion: USER_SETTINGS_SCHEMA_VERSION,
     error: null,
+    recovery: null,
   };
 }
 
@@ -122,7 +130,7 @@ describe('user settings theme sync', () => {
     themeEventCallbacks.clear();
     listenMock.mockReset().mockImplementation(async (
       eventName: string,
-      callback: ThemeEventCallback,
+      callback: SettingsEventCallback,
     ) => {
       themeEventCallbacks.set(eventName, callback);
 
@@ -206,7 +214,7 @@ describe('user settings 视觉效果 / 样式设置默认值（附图规格锁�
     themeEventCallbacks.clear();
     listenMock.mockReset().mockImplementation(async (
       eventName: string,
-      callback: ThemeEventCallback,
+      callback: SettingsEventCallback,
     ) => {
       themeEventCallbacks.set(eventName, callback);
 
@@ -288,7 +296,7 @@ describe('user settings folder settings path lifecycle', () => {
     themeEventCallbacks.clear();
     listenMock.mockReset().mockImplementation(async (
       eventName: string,
-      callback: ThemeEventCallback,
+      callback: SettingsEventCallback,
     ) => {
       themeEventCallbacks.set(eventName, callback);
 
@@ -411,6 +419,7 @@ describe('user settings infusion blend settings', () => {
       },
       schemaVersion: USER_SETTINGS_SCHEMA_VERSION,
       error: null,
+      recovery: null,
     };
   }
 
@@ -466,6 +475,165 @@ describe('user settings infusion blend settings', () => {
       mixBlendMode: 'normal',
       blendTarget: 'ui',
       blendTint: '#3b82f6',
+    });
+  });
+});
+
+// FORK-MODIFICATION 2026-11-29: 移植上游 #577 —— 记住信息面板的显示状态。
+describe('user settings info panel visibility', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    emitMock.mockReset().mockResolvedValue(undefined);
+    lazyStoreSaveMock.mockReset();
+    lazyStoreSetMock.mockReset();
+    // AFM 适配：上游的 beforeEach 没有这一行，但本仓库的启动路径会读
+    // FIRST_RUN_MARKER_KEY / language，固定成 undefined 才能让「首次运行」
+    // 分支与宿主 locale 解耦。
+    lazyStoreGetMock.mockReset().mockResolvedValue(undefined);
+    webviewSetZoomMock.mockReset();
+    themeEventCallbacks.clear();
+    listenMock.mockReset().mockImplementation(async (
+      eventName: string,
+      callback: SettingsEventCallback,
+    ) => {
+      themeEventCallbacks.set(eventName, callback);
+
+      return vi.fn();
+    });
+
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: vi.fn(() => ({
+        matches: false,
+        addEventListener: vi.fn(),
+      })),
+    });
+  });
+
+  it('shows the info panel when saved settings never stored a choice', async () => {
+    const userSettingsStore = useUserSettingsStore();
+
+    await userSettingsStore.init(createUserSettingsBootstrap('dark'));
+
+    expect(userSettingsStore.userSettings.navigator.infoPanel.show).toBe(true);
+    expect(lazyStoreSetMock).not.toHaveBeenCalledWith('navigator.infoPanel.show', false);
+    expect(lazyStoreSetMock).not.toHaveBeenCalledWith('navigator.infoPanel.show', true);
+  });
+
+  it('keeps a saved hidden info panel', async () => {
+    const userSettingsStore = useUserSettingsStore();
+    const bootstrap = createUserSettingsBootstrap('dark');
+
+    if (bootstrap.data) {
+      bootstrap.data['navigator.infoPanel.show'] = false;
+    }
+
+    await userSettingsStore.init(bootstrap);
+
+    expect(userSettingsStore.userSettings.navigator.infoPanel.show).toBe(false);
+    expect(lazyStoreSetMock).not.toHaveBeenCalledWith('navigator.infoPanel.show', true);
+  });
+
+  it('broadcasts info panel visibility to other windows', async () => {
+    const userSettingsStore = useUserSettingsStore();
+
+    await userSettingsStore.init(createUserSettingsBootstrap('dark'));
+    emitMock.mockClear();
+
+    await userSettingsStore.set('navigator.infoPanel.show', false);
+
+    expect(userSettingsStore.userSettings.navigator.infoPanel.show).toBe(false);
+    expect(lazyStoreSetMock).toHaveBeenCalledWith('navigator.infoPanel.show', false);
+    expect(emitMock).toHaveBeenCalledWith(USER_SETTINGS_INFO_PANEL_SHOW_CHANGED_EVENT, { show: false });
+  });
+
+  it('applies info panel visibility from other windows without writing it back', async () => {
+    const userSettingsStore = useUserSettingsStore();
+
+    await userSettingsStore.init(createUserSettingsBootstrap('dark'));
+    emitMock.mockClear();
+    lazyStoreSaveMock.mockClear();
+    lazyStoreSetMock.mockClear();
+
+    themeEventCallbacks.get(USER_SETTINGS_INFO_PANEL_SHOW_CHANGED_EVENT)?.({
+      payload: {
+        show: false,
+      },
+    });
+    await nextTick();
+
+    expect(userSettingsStore.userSettings.navigator.infoPanel.show).toBe(false);
+    expect(lazyStoreSetMock).not.toHaveBeenCalled();
+    expect(lazyStoreSaveMock).not.toHaveBeenCalled();
+    expect(emitMock).not.toHaveBeenCalled();
+  });
+});
+
+// 上游 #578（a7e7d05a）：默认终端设置的持久化往返用例。
+describe('default terminal setting', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    emitMock.mockReset().mockResolvedValue(undefined);
+    lazyStoreSaveMock.mockReset();
+    lazyStoreSetMock.mockReset();
+    webviewSetZoomMock.mockReset();
+    themeEventCallbacks.clear();
+    listenMock.mockReset().mockImplementation(async (
+      eventName: string,
+      callback: SettingsEventCallback,
+    ) => {
+      themeEventCallbacks.set(eventName, callback);
+      return vi.fn();
+    });
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: vi.fn(() => ({
+        matches: false,
+        addEventListener: vi.fn(),
+      })),
+    });
+  });
+
+  it('keeps the system terminal when stored settings do not mention one', async () => {
+    const userSettingsStore = useUserSettingsStore();
+
+    expect(userSettingsStore.userSettings.terminal).toEqual(createDefaultTerminalSettings());
+
+    await userSettingsStore.init(createUserSettingsBootstrap('dark'));
+
+    expect(userSettingsStore.userSettings.terminal).toEqual({
+      mode: 'system',
+      terminalId: '',
+      customCommand: '',
+      customArgs: '',
+    });
+    expect(lazyStoreSetMock).not.toHaveBeenCalledWith('terminal.mode', 'system');
+  });
+
+  it('keeps a saved custom terminal instead of resetting it', async () => {
+    const userSettingsStore = useUserSettingsStore();
+
+    await userSettingsStore.init({
+      path: '/tmp/user-data/user-settings.json',
+      status: 'ready',
+      data: {
+        '__schemaVersion': USER_SETTINGS_SCHEMA_VERSION,
+        'terminal.mode': 'custom',
+        'terminal.customCommand': 'kitty',
+        'terminal.customArgs': '--directory {directory}',
+      },
+      schemaVersion: USER_SETTINGS_SCHEMA_VERSION,
+      error: null,
+      recovery: null,
+    });
+
+    expect(userSettingsStore.userSettings.terminal).toEqual({
+      mode: 'custom',
+      terminalId: '',
+      customCommand: 'kitty',
+      customArgs: '--directory {directory}',
     });
   });
 });

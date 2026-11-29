@@ -14,6 +14,7 @@ import type { DirEntry } from '@/types/dir-entry';
 import { formatBytes } from './utils';
 import { useClipboardStore } from '@/stores/runtime/clipboard';
 import { useDirSizesStore } from '@/stores/runtime/dir-sizes';
+import type { DirSizeInfo } from '@/stores/runtime/dir-sizes';
 import { useItemCountsStore } from '@/stores/runtime/item-counts';
 import { Skeleton } from '@/components/ui/skeleton';
 import FileBrowserEntryIcon from './file-browser-entry-icon.vue';
@@ -245,6 +246,52 @@ const driveUsedPercent = computed(() => {
 
 const driveFillLevel = computed(() => getDriveFillLevel(driveUsedPercent.value));
 
+const UNKNOWN_DIR_SIZE = '—';
+
+type DirSizeHint = 'partial' | 'unreadable' | 'skipped';
+
+interface SettledDirSizeDisplay {
+  text: string;
+  hint: DirSizeHint | null;
+}
+
+const DIR_SIZE_HINT_MESSAGE_KEYS: Record<DirSizeHint, string> = {
+  partial: 'dirSizeHints.partial',
+  unreadable: 'dirSizeHints.unreadable',
+  skipped: 'dirSizeHints.skipped',
+};
+
+function getSettledDirSizeDisplay(
+  sizeInfo: Pick<DirSizeInfo, 'status' | 'size' | 'skippedCount'> | null | undefined,
+): SettledDirSizeDisplay | null {
+  if (!sizeInfo) {
+    return null;
+  }
+
+  if (sizeInfo.status === 'Complete') {
+    return {
+      text: formatBytes(sizeInfo.size),
+      hint: (sizeInfo.skippedCount ?? 0) > 0 ? 'skipped' : null,
+    };
+  }
+
+  if (sizeInfo.status === 'Partial') {
+    return {
+      text: `${formatBytes(sizeInfo.size)}+`,
+      hint: 'partial',
+    };
+  }
+
+  if (sizeInfo.status === 'Error') {
+    return {
+      text: UNKNOWN_DIR_SIZE,
+      hint: 'unreadable',
+    };
+  }
+
+  return null;
+}
+
 function getDirSizeDisplay(entry: DirEntry): string | null {
   // FORK-MODIFICATION: 验收反馈 2026-10-13 — 磁盘条目（locations 视图）显示
   // "空余空间 / 总空间"。前一轮只显示空余空间,用户要求两个一起看。
@@ -279,7 +326,7 @@ function getDirSizeDisplay(entry: DirEntry): string | null {
   const sizeInfo = dirSizesStore.getSize(entry.path);
 
   if (!sizeInfo) {
-    return itemCountStr || '—';
+    return itemCountStr || UNKNOWN_DIR_SIZE;
   }
 
   if (sizeInfo.status === 'Loading') {
@@ -291,12 +338,18 @@ function getDirSizeDisplay(entry: DirEntry): string | null {
     return itemCountStr || null;
   }
 
-  if (sizeInfo.status === 'Complete') {
-    const sizeStr = formatBytes(sizeInfo.size);
-    return itemCountStr ? `${itemCountStr} · ${sizeStr}` : sizeStr;
+  const settledSize = getSettledDirSizeDisplay(sizeInfo);
+
+  if (settledSize && settledSize.text !== UNKNOWN_DIR_SIZE) {
+    return itemCountStr ? `${itemCountStr} · ${settledSize.text}` : settledSize.text;
   }
 
-  return itemCountStr || '—';
+  return itemCountStr || UNKNOWN_DIR_SIZE;
+}
+
+function getDirSizeHint(entry: DirEntry): string | undefined {
+  const hint = getSettledDirSizeDisplay(dirSizesStore.getSize(entry.path))?.hint;
+  return hint ? t(DIR_SIZE_HINT_MESSAGE_KEYS[hint]) : undefined;
 }
 
 function getDirItemCount(entry: DirEntry): number | null {
@@ -481,6 +534,7 @@ watch(imagePreviewPlaceholderSrc, () => {
         <span
           v-if="props.variant === 'dir'"
           class="file-browser-grid-card__size"
+          :title="getDirSizeHint(props.entry)"
         >
           <template v-if="getDirSizeDisplay(props.entry)">{{ getDirSizeDisplay(props.entry) }}</template>
           <template v-else-if="shouldShowSizeSkeleton(props.entry)">

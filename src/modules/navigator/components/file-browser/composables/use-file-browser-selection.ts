@@ -2,7 +2,9 @@
 // License: GNU GPLv3 or later. See the license file in the project root for more information.
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
-import { ref, markRaw, nextTick, type Ref } from 'vue';
+import {
+  ref, markRaw, nextTick, watch, type Ref,
+} from 'vue';
 import { useI18n } from 'vue-i18n';
 import { invoke } from '@tauri-apps/api/core';
 import type { DirEntry } from '@/types/dir-entry';
@@ -19,16 +21,22 @@ import { useLinkMetadataStore } from '@/stores/runtime/link-metadata';
 import { useDeleteJobsStore } from '@/stores/runtime/delete-jobs';
 import { useFolderTreeStore, parentDirectoryPath } from '@/stores/runtime/folder-tree';
 import { toast, ToastProgress, ToastStatic } from '@/components/ui/toaster';
+// FORK-MODIFICATION 2026-11-29（移植上游 19f83a92）：改名之后各处记着旧路径的账统一在这里搬。
+import { recordRenamedPath, recordStrandedRename } from '@/composables/record-renamed-path';
 import { useLanShare } from '@/composables/use-lan-share';
 import { useCopyMoveWithConflicts } from '@/composables/use-copy-move-with-conflicts';
 // FORK-MODIFICATION 2026-11-06：「粘贴快捷方式」的执行封装。
 import { usePasteShortcut } from '@/composables/use-paste-shortcut';
-import normalizePath, { joinPath, toNativePathSeparators } from '@/utils/normalize-path';
+import normalizePath, { getParentDirectory, joinPath, toNativePathSeparators } from '@/utils/normalize-path';
 import { isVirtualLocationPath } from '@/utils/virtual-locations';
 import {
+  arePathsEquivalent,
   getSharedSourceDirectory,
   isDestinationInsideAnySourceDirectory,
+  remapDirEntry,
 } from '@/utils/file-operation-paths';
+// FORK-MODIFICATION 2026-11-29（移植上游 19f83a92）：只改大小写不算撞名，要先问过它。
+import { getRenameConflictError } from '@/utils/rename-conflict';
 import { useFileBrowserClickSelection } from '@/modules/navigator/components/file-browser/composables/use-file-browser-click-selection';
 import { getFileBrowserEntryKey } from '@/modules/navigator/components/file-browser/utils/file-browser-entry-key';
 import { blurFocusedDirEntry } from '@/modules/navigator/utils/blur-focused-dir-entry';
@@ -254,6 +262,54 @@ export function useFileBrowserSelection(
     }
   }
 
+  /**
+   * 两个条目是不是「同一个条目」。
+   *
+   * - 远程网盘条目按 `entry_id` 比 —— 同一目录里允许存在同名条目，
+   *   按路径比会把两个不同的条目算成一个；
+   * - 本地条目按路径比，且**按卷的大小写敏感性比** ——
+   *   只改大小写之后，列表里是 `Old.txt`、选区里可能还留着 `old.txt`，
+   *   按字面比会认为「没选中」。
+   */
+  function areEntriesEquivalent(left: DirEntry, right: DirEntry): boolean {
+    const leftKey = getFileBrowserEntryKey(left);
+    const rightKey = getFileBrowserEntryKey(right);
+
+    if (leftKey.startsWith('id:') || rightKey.startsWith('id:')) {
+      return leftKey === rightKey;
+    }
+
+    return arePathsEquivalent(left.path, right.path);
+  }
+
+  /**
+   * 改名之后，把选区里记着的旧路径换成新路径。
+   *
+   * 改名是**别处**发起的（目录树、右键菜单、别的面板）时，
+   * 选区里那条旧路径就再也匹配不上列表里的新条目了 —— 表现为「改完名，条目忽然没选中」。
+   */
+  watch(() => workspacesStore.lastRenamedPath, (renamed) => {
+    if (!renamed) {
+      return;
+    }
+
+    const nextEntries = selectedEntries.value.map(entry => remapDirEntry(entry, renamed.oldPath, renamed.newPath));
+    const selectionChanged = nextEntries.some((entry, index) => entry !== selectedEntries.value[index]);
+
+    if (!selectionChanged) {
+      return;
+    }
+
+    selectedEntries.value = nextEntries;
+    lastSelectedEntry.value = lastSelectedEntry.value
+      ? remapDirEntry(lastSelectedEntry.value, renamed.oldPath, renamed.newPath)
+      : null;
+    focusedEntry.value = focusedEntry.value
+      ? remapDirEntry(focusedEntry.value, renamed.oldPath, renamed.newPath)
+      : null;
+    onSelect(selectedEntries.value);
+  }, { flush: 'sync' });
+
   function clearSelection() {
     selectedEntries.value = [];
     lastSelectedEntry.value = null;
@@ -264,7 +320,7 @@ export function useFileBrowserSelection(
 
   function isEntrySelected(entry: DirEntry): boolean {
     return selectedEntries.value.some(
-      selectedEntry => getFileBrowserEntryKey(selectedEntry) === getFileBrowserEntryKey(entry),
+      selectedEntry => areEntriesEquivalent(selectedEntry, entry),
     );
   }
 
@@ -301,17 +357,17 @@ export function useFileBrowserSelection(
 
   function removeFromSelection(entry: DirEntry) {
     selectedEntries.value = selectedEntries.value.filter(
-      selectedEntry => getFileBrowserEntryKey(selectedEntry) !== getFileBrowserEntryKey(entry),
+      selectedEntry => !areEntriesEquivalent(selectedEntry, entry),
     );
 
-    if (lastSelectedEntry.value && getFileBrowserEntryKey(lastSelectedEntry.value) === getFileBrowserEntryKey(entry)) {
+    if (lastSelectedEntry.value && areEntriesEquivalent(lastSelectedEntry.value, entry)) {
       const lastEntry = selectedEntries.value.length > 0
         ? selectedEntries.value[selectedEntries.value.length - 1]
         : null;
       lastSelectedEntry.value = lastEntry;
     }
 
-    if (focusedEntry.value && getFileBrowserEntryKey(focusedEntry.value) === getFileBrowserEntryKey(entry)) {
+    if (focusedEntry.value && areEntriesEquivalent(focusedEntry.value, entry)) {
       focusedEntry.value = lastSelectedEntry.value;
     }
 
@@ -340,9 +396,8 @@ export function useFileBrowserSelection(
   }
 
   function selectEntryByPath(path: string): boolean {
-    const normalizedPath = normalizePath(path);
     const targetEntry = entriesRef.value.find(
-      entry => normalizePath(entry.path) === normalizedPath,
+      entry => arePathsEquivalent(entry.path, path),
     );
 
     if (!targetEntry) {
@@ -1063,6 +1118,30 @@ export function useFileBrowserSelection(
       return confirmRemoteRename(entry, trimmedName, inlineTrigger);
     }
 
+    // FORK-MODIFICATION 2026-11-29（移植上游 19f83a92）：先问「会不会撞名」。
+    //
+    // 只改大小写（`old.txt` → `Old.txt`）**不算**撞名 —— 在 Windows 上
+    // 那本来就是同一个文件。这里要是按字面拦掉，用户就永远改不了大小写。
+    const conflictError = getRenameConflictError(
+      entriesRef.value.map(directoryEntry => directoryEntry.name),
+      entry.name,
+      trimmedName,
+      currentPathRef.value,
+    );
+
+    if (conflictError) {
+      toast.custom(markRaw(ToastStatic), {
+        componentProps: {
+          data: {
+            title: t('notifications.failedToRenameItem'),
+            description: conflictError,
+          },
+        },
+      });
+      applyInlineRenameCommitState(inlineTrigger, 'failed');
+      return false;
+    }
+
     try {
       const result = await invoke<FileOperationResult>('rename_item', {
         sourcePath: entry.path,
@@ -1080,18 +1159,15 @@ export function useFileBrowserSelection(
         });
 
         const oldPath = entry.path;
-        const parentDir = oldPath.substring(0, oldPath.lastIndexOf('/'));
-        const newPath = `${parentDir}/${trimmedName}`;
+        const parentDir = getParentDirectory(oldPath);
+        const newPath = joinPath(parentDir, trimmedName);
 
-        workspacesStore.handlePathRenamed(oldPath, newPath);
-        userStatsStore.handlePathRenamed(oldPath, newPath);
-        userSettingsStore.handlePathRenamed(oldPath, newPath);
+        // 各处记着旧路径的账统一在这里搬（标签页、收藏、设置、目录大小、
+        // 条目数、链接元数据、剪贴板），父目录随后重读一遍。
+        await recordRenamedPath(oldPath, newPath);
+
+        // 目录树自己缓存了每一层的子项 —— 不清的话它一直显示旧名字。
         folderTreeStore.handlePathRenamed(oldPath, newPath);
-
-        dirSizesStore.invalidate([entry.path, currentPathRef.value]);
-
-        // v6.5: the tree caches each directory's children and nothing ever
-        // cleared them, so the renamed entry would keep showing its old name.
         folderTreeStore.markTreeStale([parentDir]);
 
         // FORK-MODIFICATION 2026-10-27：就地改名的成功路径。
@@ -1111,6 +1187,9 @@ export function useFileBrowserSelection(
         return true;
       }
       else {
+        // 落地失败时条目可能卡在「临时名」上（大小写改名的两步走只走完一步）——
+        // 后端会把「从哪挪到哪」写进 moved_paths，这里按改名处理。
+        await recordStrandedRename(result);
         toast.custom(markRaw(ToastStatic), {
           componentProps: {
             data: {

@@ -12,7 +12,9 @@ import type {
   PathResolutionEntry,
 } from '@/stores/runtime/clipboard';
 import { useCopyMoveJobsStore } from '@/stores/runtime/copy-move-jobs';
-import { useUserSettingsStore } from '@/stores/storage/user-settings';
+// FORK-MODIFICATION 2026-11-29（移植上游 f5834c2b）：移动通知带「撤销」；移动之后各处记着旧路径的账统一搬。
+import { createMoveUndo } from '@/composables/file-operation-undo';
+import { recordMovedPaths } from '@/composables/record-moved-paths';
 import { useConflictResolutionDialog } from '@/composables/use-conflict-resolution-dialog';
 import { useTopLevelNameConflictDialog } from '@/composables/use-top-level-name-conflict-dialog';
 import {
@@ -152,6 +154,8 @@ export function useCopyMoveWithConflicts() {
             {
               label: isCopy ? t('notifications.copyingItems') : t('notifications.movingItems'),
               displayPath,
+              // FORK-MODIFICATION 2026-11-29（移植上游 f5834c2b）：移动可以撤销。
+              getUndo: createMoveUndo,
             },
           )
         : null;
@@ -173,11 +177,9 @@ export function useCopyMoveWithConflicts() {
         : [];
 
       if (movedPaths.length > 0) {
-        const userSettingsStore = useUserSettingsStore();
-
-        for (const movedPath of movedPaths) {
-          await userSettingsStore.handlePathRenamed(movedPath.from, movedPath.to);
-        }
+        // FORK-MODIFICATION 2026-11-29（移植上游 f5834c2b）：移动之后统一走
+        // `recordMovedPaths` —— 标签页、收藏、设置、统计几本账一起搬。
+        await recordMovedPaths(movedPaths);
       }
 
       return {

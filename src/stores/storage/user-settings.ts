@@ -4,6 +4,7 @@
 
 import cloneDeep from 'lodash.clonedeep';
 import { defineStore } from 'pinia';
+import type { MovedPathPair } from '@/stores/runtime/clipboard';
 import { LazyStore } from '@tauri-apps/plugin-store';
 import { ref, computed, watch } from 'vue';
 import type {
@@ -47,6 +48,8 @@ import {
   USER_SETTINGS_SCHEMA_VERSION,
 } from '@/stores/schemas/user-settings';
 import { SEARCH_CONSTANTS } from '@/constants';
+// FORK-MODIFICATION 2026-11-29: 移植上游 #652 —— 自动预览的默认大小阈值。
+import { DEFAULT_AUTO_PREVIEW_MAX_SIZE_MB } from '@/modules/navigator/components/info-panel/utils/info-panel-preview-gate';
 import {
   DEFAULT_INFUSION_BLEND_MODE,
   DEFAULT_INFUSION_BLEND_TARGET,
@@ -68,11 +71,19 @@ import {
   removeNavigatorFolderSettingsPaths,
   type StoredNavigatorFolderSettingsMap,
 } from '@/modules/navigator/utils/resolve-navigator-folder-settings';
+// 上游 #578（a7e7d05a）：默认终端设置的默认值构造器。
+import { createDefaultTerminalSettings } from '@/utils/default-terminal';
 
 export const USER_SETTINGS_THEME_CHANGED_EVENT = 'user-settings:theme-changed';
+// FORK-MODIFICATION 2026-11-29: 移植上游 #577 —— 记住信息面板的显示状态。
+export const USER_SETTINGS_INFO_PANEL_SHOW_CHANGED_EVENT = 'user-settings:info-panel-show-changed';
 
 type ThemeChangedEventPayload = {
   theme: Theme;
+};
+
+type InfoPanelShowChangedEventPayload = {
+  show: boolean;
 };
 
 export const useUserSettingsStore = defineStore('userSettings', () => {
@@ -84,6 +95,7 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
   const themeTransitionOrigin = ref<ThemeTransitionOrigin | null>(null);
   const themeTransitionsEnabled = ref(false);
   const themeChangeEventUnlisten = ref<UnlistenFn | null>(null);
+  const infoPanelShowChangeEventUnlisten = ref<UnlistenFn | null>(null);
   const allowedUserSettingsStorageKeys = ref<Set<string>>(new Set());
   const userSettings = ref<UserSettings>({
     language: {
@@ -148,13 +160,29 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
         },
       },
       infoPanel: {
-        show: false,
+        // FORK-MODIFICATION 2026-11-29: 移植上游 #577 —— 默认显示。
+        // 改动前这里是 false，而 navigator.vue 的运行时初值是 true（面板可见），
+        // 两边不一致；接上「记住可见性」后必须让存储默认值与运行时默认值同向，
+        // 否则每个用户一启动就变成「面板被藏起来」。
+        show: true,
         dynamicSize: false,
         widthPx: null,
         previewHeightPx: null,
         showFullSizeImagePreview: false,
         muteVideoPreviewByDefault: false,
         autoplayVideoPreview: false,
+        // FORK-MODIFICATION 2026-11-29: 移植上游 #652 —— 自动预览开关与阈值。
+        // 这两个字段必须出现在**默认对象**里：允许键集合
+        // （buildAllowedUserSettingsStorageKeys）是从默认对象自动派生的，
+        // 默认对象里没有 ⇒ 读侧不认、写侧也存不进去。
+        autoPreviewFileTypes: {
+          image: true,
+          video: true,
+          audio: true,
+          pdf: true,
+          text: true,
+        },
+        autoPreviewMaxSizeMb: DEFAULT_AUTO_PREVIEW_MAX_SIZE_MB,
       },
       showHiddenFiles: false,
       // FORK-MODIFICATION 2026-11-01：目录树开关（navigator.showFolderTree）。
@@ -290,6 +318,7 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
       showOnUpdate: true,
       lastSeenVersion: '',
     },
+    terminal: createDefaultTerminalSettings(),
   });
 
   function createDefaultInfusionBackground() {
@@ -584,6 +613,39 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
     }
   }
 
+  // FORK-MODIFICATION 2026-11-29: 移植上游 #577 —— 把信息面板的可见状态
+  // 广播给其它窗口（多窗口下同步收起/展开）。
+  async function broadcastInfoPanelShowChange(show: boolean) {
+    try {
+      await emit(USER_SETTINGS_INFO_PANEL_SHOW_CHANGED_EVENT, { show } satisfies InfoPanelShowChangedEventPayload);
+    }
+    catch (error) {
+      console.error('Failed to broadcast info panel visibility:', error);
+    }
+  }
+
+  async function ensureInfoPanelShowChangeListener() {
+    if (infoPanelShowChangeEventUnlisten.value) {
+      return;
+    }
+
+    try {
+      infoPanelShowChangeEventUnlisten.value = await listen<InfoPanelShowChangedEventPayload>(
+        USER_SETTINGS_INFO_PANEL_SHOW_CHANGED_EVENT,
+        (event) => {
+          if (event.payload.show === userSettings.value.navigator.infoPanel.show) {
+            return;
+          }
+
+          userSettings.value.navigator.infoPanel.show = event.payload.show;
+        },
+      );
+    }
+    catch (error) {
+      console.error('Failed to listen for info panel visibility changes:', error);
+    }
+  }
+
   function applyTextDirection(locale: string) {
     // Resolve the canonical language definition so the text direction stays
     // correct even if older stored settings predate the `isRtl` flag.
@@ -699,8 +761,9 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
   }
 
   async function toggleInfoPanel() {
-    userSettings.value.navigator.infoPanel.show = !userSettings.value.navigator.infoPanel.show;
-    await setUserSettingsStorage('navigator.infoPanel.show', userSettings.value.navigator.infoPanel.show);
+    // FORK-MODIFICATION 2026-11-29: 移植上游 #577 —— 改走 set()，
+    // 这样「写盘 + 广播到其它窗口」只走一条路径。
+    await set('navigator.infoPanel.show', !userSettings.value.navigator.infoPanel.show);
   }
 
   function applySettingValue(key: string, value: unknown) {
@@ -719,6 +782,10 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
 
     if (key === 'theme') {
       await broadcastThemeChange(value as Theme);
+    }
+
+    if (key === 'navigator.infoPanel.show') {
+      await broadcastInfoPanelShowChange(value as boolean);
     }
 
     await setUserSettingsStorage(key, value);
@@ -781,6 +848,10 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
       if (entry.key === 'theme') {
         await broadcastThemeChange(entry.value as Theme);
       }
+
+      if (entry.key === 'navigator.infoPanel.show' && typeof entry.value === 'boolean') {
+        await broadcastInfoPanelShowChange(entry.value);
+      }
     }
 
     if (!userSettingsStorage.value) {
@@ -825,6 +896,49 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
     ));
   }
 
+  /**
+   * 记一次「一批条目被搬走了」。
+   *
+   * FORK-MODIFICATION 2026-11-29（移植上游 f5834c2b）：复用 `handlePathRenamed`
+   * —— 目录设置按**比较键**存（Windows 上小写），重映射那边已经归一化过了。
+   */
+  async function handlePathsMoved(movedPaths: MovedPathPair[]) {
+    for (const movedPath of movedPaths) {
+      await handlePathRenamed(movedPath.from, movedPath.to);
+    }
+  }
+
+  /**
+   * 拍下「这些路径下面记着的目录设置」。
+   *
+   * FORK-MODIFICATION 2026-11-29（移植上游 f5834c2b）：删除会清掉这些设置，
+   * 撤销时要把它们放回去 —— 所以必须在**删除之前**拍。
+   */
+  function getFolderSettingsUnderPaths(paths: string[]): StoredNavigatorFolderSettingsMap {
+    const currentMap = getStoredNavigatorFolderSettingsMap(userSettings.value.navigator);
+    const remainingMap = removeNavigatorFolderSettingsPaths(currentMap, paths) ?? currentMap;
+
+    return Object.fromEntries(
+      Object.entries(currentMap).filter(([path]) => !(path in remainingMap)),
+    );
+  }
+
+  /**
+   * 把拍下来的目录设置放回去（撤销「移到回收站」时用）。
+   *
+   * 现存的设置优先 —— 恢复的是「被删掉的那部分」，不是覆盖用户后来的改动。
+   */
+  async function restoreFolderSettings(folderSettings: StoredNavigatorFolderSettingsMap) {
+    if (Object.keys(folderSettings).length === 0) {
+      return;
+    }
+
+    await updateFolderSettings(currentMap => ({
+      ...folderSettings,
+      ...currentMap,
+    }));
+  }
+
   function hydrateUserSettingsFromBootstrap(bootstrapFile?: StartupStorageFileBootstrap): boolean {
     if (!canUseStartupStorageFastPath(bootstrapFile, USER_SETTINGS_SCHEMA_VERSION)) {
       return false;
@@ -860,6 +974,7 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
     initTheme();
     themeTransitionsEnabled.value = true;
     await ensureThemeChangeListener();
+    await ensureInfoPanelShowChangeListener();
     // Must precede initLanguage(): that call is what pushes
     // userSettings.language into the running i18n instance.
     await applyFirstRunLanguage();
@@ -886,5 +1001,8 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
     toggleInfoPanel,
     handlePathRenamed,
     handlePathsDeleted,
+    handlePathsMoved,
+    getFolderSettingsUnderPaths,
+    restoreFolderSettings,
   };
 });

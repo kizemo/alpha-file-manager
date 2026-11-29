@@ -961,13 +961,23 @@ mod tests {
     /// `FileShare.None` = 完全不共享 ⇒ 这就是用户遇到的「文件被占用」。
     ///
     /// 返回子进程 PID。
+    /// 独占占用的保持时长（秒）。
+    ///
+    /// 必须**长于**「Restart Manager 检出占用者 + 执行解锁断言」的总耗时：
+    /// 占用者一退出，文件就不再被锁，`unlock_path` 会如实报告解锁成功 ——
+    /// 测试于是误判成「被占用的文件谎报解锁成功」。本机上检出 + 断言要 ~13 秒，
+    /// 原来的 8 秒窗口会稳定踩中这个竞态。
+    #[cfg(windows)]
+    const EXCLUSIVE_LOCK_SECONDS: u32 = 30;
+
     #[cfg(windows)]
     fn spawn_exclusive_locker(path: &std::path::Path) -> u32 {
         use std::process::{Command, Stdio};
 
         let script = format!(
-            "$f=[System.IO.File]::Open('{}','Open','Read','None'); Start-Sleep -Seconds 8",
-            path.to_string_lossy()
+            "$f=[System.IO.File]::Open('{}','Open','Read','None'); Start-Sleep -Seconds {}",
+            path.to_string_lossy(),
+            EXCLUSIVE_LOCK_SECONDS
         );
 
         let child = Command::new("powershell")
@@ -1008,7 +1018,7 @@ mod tests {
         let path = make_temp_file("locked");
         let pid = spawn_exclusive_locker(&path);
 
-        let found = wait_for_holder(&path, pid, std::time::Duration::from_secs(20));
+        let found = wait_for_holder(&path, pid, std::time::Duration::from_secs(45));
 
         let _ = std::fs::remove_file(&path);
 
@@ -1065,7 +1075,7 @@ mod tests {
 
         // 等它真的把文件锁上。
         assert!(
-            wait_for_holder(&path, pid, std::time::Duration::from_secs(20)),
+            wait_for_holder(&path, pid, std::time::Duration::from_secs(45)),
             "占用进程没能锁住文件，测不出「删不掉」"
         );
 
@@ -1119,7 +1129,7 @@ mod tests {
         let pid = spawn_exclusive_locker(&path);
 
         assert!(
-            wait_for_holder(&path, pid, std::time::Duration::from_secs(20)),
+            wait_for_holder(&path, pid, std::time::Duration::from_secs(45)),
             "占用进程没能锁住文件，测不出「被占用」"
         );
 

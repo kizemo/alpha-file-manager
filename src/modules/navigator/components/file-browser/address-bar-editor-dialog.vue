@@ -37,6 +37,7 @@ import { ScrollBar } from '@/components/ui/scroll-area';
 import Separator from '@/components/ui/separator/separator.vue';
 import AddressBarSuggestionRow from './address-bar-editor-suggestion-row.vue';
 import type { DirContents, DirEntry } from '@/types/dir-entry';
+import { useUserPathsStore } from '@/stores/storage/user-paths';
 import { useUserStatsStore } from '@/stores/storage/user-stats';
 import { useUserDirectories, type UserDirectory } from '@/modules/home/composables';
 import { useAddressBarStableDriveList } from './composables/use-address-bar-stable-drive-list';
@@ -44,7 +45,8 @@ import { usePlatformStore } from '@/stores/runtime/platform';
 import { useDirSizesStore } from '@/stores/runtime/dir-sizes';
 import { matchesShortcut, useShortcutsStore } from '@/stores/runtime/shortcuts';
 import { resolveNavigableItemTarget } from '@/utils/resolve-navigable-item-target';
-import normalizePath, { canonicalizePath, getParentPath, getPathDisplayName } from '@/utils/normalize-path';
+import { expandLeadingTilde } from '@/utils/expand-leading-tilde';
+import normalizePath, { canonicalizePath, getPathDisplayName } from '@/utils/normalize-path';
 import {
   resolveDirEntry,
   resolveDirectoryContents,
@@ -68,6 +70,7 @@ import {
   flattenAddressBarSuggestionGroups,
   getAddressBarRevealTarget,
   isAddressBarDirectoryShortcutCandidate,
+  resolveAddressBarGoUpQuery,
   resolveAddressBarSuggestions,
   resolveAddressBarTypedTarget,
   type AddressBarEditorMode,
@@ -137,6 +140,7 @@ const hintKeyLabels = {
 const { t } = useI18n();
 const shortcutsStore = useShortcutsStore();
 const platformStore = usePlatformStore();
+const userPathsStore = useUserPathsStore();
 const userStatsStore = useUserStatsStore();
 const { userDirectories, refresh: refreshUserDirectories } = useUserDirectories();
 const {
@@ -442,6 +446,31 @@ async function applyEditorQueryWithoutDebouncedWatch(nextQueryExact: string): Pr
   query.value = nextQueryExact;
   suppressDebouncedSuggestionsOnQueryMutation.value = false;
   await refreshSuggestions(nextQueryExact);
+  await moveAddressBarInputCaretToEndAfterPaint(nextQueryExact);
+}
+
+function addressBarHistoryStepListsDirectory(step: string): boolean {
+  return normalizePath(step).trim().endsWith('/');
+}
+
+function initialAddressBarHistoryStep(
+  typedQuery: string,
+  expandedQuery: string,
+  queryExpandsTilde: boolean,
+  homeDirectory: string,
+): string {
+  if (!queryExpandsTilde) {
+    return typedQuery;
+  }
+
+  if (
+    expandedQuery.endsWith('/')
+    || canonicalizePath(expandedQuery) !== canonicalizePath(homeDirectory)
+  ) {
+    return expandedQuery;
+  }
+
+  return ensureAddressBarDirectoryQuery(expandedQuery);
 }
 
 /**
@@ -508,12 +537,23 @@ function appendEditorNavigateForwardStep(nextQueryExact: string): void {
     addressEditorNavigationSteps.value.length - 1
   ];
 
-  if (
-    typeof lastStepAfterSlice === 'string'
-    && normalizePath(lastStepAfterSlice).trim() === trimmedNext
-  ) {
-    addressEditorNavigationIndex.value = addressEditorNavigationSteps.value.length - 1;
-    return;
+  if (typeof lastStepAfterSlice === 'string') {
+    const canonicalLastStep = canonicalizePath(normalizePath(lastStepAfterSlice).trim());
+    const canonicalNextStep = canonicalizePath(trimmedNext);
+
+    if (canonicalLastStep === canonicalNextStep) {
+      if (
+        !addressBarHistoryStepListsDirectory(lastStepAfterSlice)
+        && addressBarHistoryStepListsDirectory(trimmedNext)
+      ) {
+        addressEditorNavigationSteps.value[
+          addressEditorNavigationSteps.value.length - 1
+        ] = nextQueryExact;
+      }
+
+      addressEditorNavigationIndex.value = addressEditorNavigationSteps.value.length - 1;
+      return;
+    }
   }
 
   addressEditorNavigationSteps.value.push(nextQueryExact);
@@ -592,22 +632,19 @@ async function editorGoUpDirectory(): Promise<boolean> {
     return false;
   }
 
-  const trimmedTip = canonicalizePath(normalizePath(query.value).trim());
+  const normalizedQuery = normalizePath(query.value).trim();
+  const goUpTarget = resolveAddressBarGoUpQuery(query.value, userPathsStore.userPaths.homeDir);
 
-  if (!trimmedTip) {
+  if (!goUpTarget) {
     return false;
   }
 
-  const parentPathResolved = getParentPath(trimmedTip);
-
-  if (!parentPathResolved) {
-    return false;
+  if (goUpTarget.currentQuery !== normalizedQuery) {
+    appendEditorNavigateForwardStep(goUpTarget.currentQuery);
   }
 
-  const parentBrowseQuery = ensureAddressBarDirectoryQuery(parentPathResolved);
-
-  appendEditorNavigateForwardStep(parentBrowseQuery);
-  await applyEditorQueryWithoutDebouncedWatch(parentBrowseQuery);
+  appendEditorNavigateForwardStep(goUpTarget.parentQuery);
+  await applyEditorQueryWithoutDebouncedWatch(goUpTarget.parentQuery);
 
   return true;
 }
@@ -617,15 +654,20 @@ async function refreshSuggestions(
   keyboardSelection: RefreshSuggestionsKeyboardSelection = 'reset',
 ): Promise<void> {
   const requestId = ++suggestionRequestId;
-
+  const homeDirectory = userPathsStore.userPaths.homeDir;
   const normalizedTrimmedQuery = normalizePath(nextQuery).trim();
+  const expandedQuery = expandLeadingTilde(normalizedTrimmedQuery, homeDirectory);
+  const queryExpandsTilde = expandedQuery !== normalizedTrimmedQuery;
 
   let modeForResolve: AddressBarEditorMode = 'entry';
 
   if (normalizedTrimmedQuery !== '') {
     let pathExistsOnFilesystem = false;
 
-    if (addressBarTrimmedQueryLooksLikeFilesystemPath(normalizedTrimmedQuery)) {
+    if (
+      !queryExpandsTilde
+      && addressBarTrimmedQueryLooksLikeFilesystemPath(normalizedTrimmedQuery)
+    ) {
       pathExistsOnFilesystem = await invokePathExistsForAddressBar(normalizedTrimmedQuery);
     }
 
@@ -633,7 +675,9 @@ async function refreshSuggestions(
       return;
     }
 
-    modeForResolve = pathExistsOnFilesystem ? 'path' : 'entry';
+    modeForResolve = queryExpandsTilde || pathExistsOnFilesystem
+      ? 'path'
+      : 'entry';
   }
   else if (requestId !== suggestionRequestId) {
     return;
@@ -646,12 +690,21 @@ async function refreshSuggestions(
     addressEditorNavigationIndex.value = 0;
   }
   else if (addressEditorNavigationSteps.value.length === 0 && normalizedTrimmedQuery !== '') {
-    addressEditorNavigationSteps.value = [nextQuery];
+    addressEditorNavigationSteps.value = [
+      initialAddressBarHistoryStep(
+        nextQuery,
+        expandedQuery,
+        queryExpandsTilde,
+        homeDirectory,
+      ),
+    ];
     addressEditorNavigationIndex.value = 0;
   }
 
   const nextState = await resolveAddressBarSuggestions({
-    query: nextQuery,
+    query: expandedQuery,
+    homeDir: homeDirectory,
+    queryAlreadyExpanded: true,
     mode: modeForResolve,
     currentPath: props.currentPath,
     directoryGroupLabel: t('settings.addressBar.directoryEntries'),
@@ -1050,7 +1103,10 @@ async function maybeHandleNavigatorPaneShortcut(event: KeyboardEvent): Promise<b
       return true;
     }
 
-    const trimmedQueryNormalized = normalizePath(query.value).trim();
+    const trimmedQueryNormalized = expandLeadingTilde(
+      normalizePath(query.value).trim(),
+      userPathsStore.userPaths.homeDir,
+    );
 
     if (addressBarPathHasNoParentDirectory(trimmedQueryNormalized)) {
       await editorFallbackClearQueryIntoEntryPalette();
@@ -1223,6 +1279,30 @@ async function open(modeToOpen: AddressBarEditorMode): Promise<void> {
   });
 
   await selectAddressBarInputTextAfterPaint();
+}
+
+/**
+ * 程序化改写查询串之后，把光标放到末尾。
+ *
+ * 「上移一级」「展开建议」这类操作会把输入框的内容整个换掉，光标若留在原地
+ * 就会卡在新内容的中间，接着打字会插到奇怪的位置。
+ *
+ * 与上游的差异：上游拿 DOM 里的字符串和期望值比（上游输入框直接显示内部值），
+ * 本项目输入框显示的是**原生分隔符**写法（Windows 上是 `C:\Users`），
+ * 所以这里改比内部的 `query.value` —— 它才是输入框内容的来源。
+ */
+async function moveAddressBarInputCaretToEndAfterPaint(expectedQuery: string): Promise<void> {
+  await nextTick();
+  requestAnimationFrame(() => {
+    const inputElement = getAddressBarInputElement();
+
+    if (!inputElement || query.value !== expectedQuery) {
+      return;
+    }
+
+    const length = inputElement.value.length;
+    inputElement.setSelectionRange(length, length);
+  });
 }
 
 /**

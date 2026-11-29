@@ -1,0 +1,42 @@
+{
+  "schema": "relay-port/adaptation-answers@1",
+  "write_set_allow": [
+    ".signpath\\",
+    ".superpowers\\",
+    "docs\\",
+    "e2e-webdriver\\",
+    "extensions\\",
+    "flatpak\\",
+    "packages\\",
+    "public\\",
+    "scripts\\",
+    "snap\\",
+    "src\\",
+    "src-shared\\",
+    "src-tauri\\"
+  ],
+  "write_set_deny": [
+    ".github\\workflows\\",
+    "**\\.env*",
+    "**\\*.key",
+    "**\\*.pem",
+    "**\\*.pfx",
+    "scripts\\publish-*",
+    "scripts\\release-*",
+    "scripts\\deploy-*",
+    "scripts\\sign-*",
+    "**\\gate*.ps1",
+    "docs\\relay\\*.ps1",
+    "release\\",
+    "release\\local-builds\\",
+    "src-tauri\\target\\"
+  ],
+  "concurrency_check": "pwsh -NoProfile -ExecutionPolicy Bypass -File docs\\relay\\relay-lock.ps1 -Action status",
+  "gate_command": "npm run check",
+  "gate_verdict_field": "Test Files",
+  "model_primary": "minimax/MiniMax-M3",
+  "model_fallback_day": "custom_provider:provider-aa5659/auto",
+  "model_fallback_night": "custom_provider:provider-aa5659/deepseek-v4.1-flash-1017",
+  "confirmed_by": "user-requested-relay-port; three items landed on installer-probed defaults (write-set + gate + model), user may override at any time",
+  "confirmed_at": "2026-11-27"
+}

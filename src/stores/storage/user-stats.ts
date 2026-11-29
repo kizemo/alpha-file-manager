@@ -4,6 +4,7 @@
 
 import { defineStore } from 'pinia';
 import { useMcpStore } from '@/stores/runtime/mcp';
+import type { MovedPathPair } from '@/stores/runtime/clipboard';
 import { invoke } from '@tauri-apps/api/core';
 import { LazyStore } from '@tauri-apps/plugin-store';
 import { ref, computed } from 'vue';
@@ -976,6 +977,57 @@ export const useUserStatsStore = defineStore('userStats', () => {
     }
   }
 
+  /**
+   * 记一次「一批条目被搬走了」。
+   *
+   * FORK-MODIFICATION 2026-11-29（移植上游 f5834c2b）：AFM 已有 `handlePathRenamed`
+   * —— 它按**前缀**重映射，跨目录的移动同样适用。所以这里直接复用它，
+   * 不另起一套 `handlePathsMoved` 语义。
+   */
+  async function handlePathsMoved(movedPaths: MovedPathPair[]) {
+    for (const movedPath of movedPaths) {
+      await handlePathRenamed(movedPath.from, movedPath.to);
+    }
+  }
+
+  type StoredPathItems = Pick<UserStats, 'favorites' | 'taggedItems' | 'history' | 'frequentItems'>;
+
+  /**
+   * 拍下「这些路径下面记着的东西」（收藏、标签、历史、常用项）。
+   *
+   * FORK-MODIFICATION 2026-11-29（移植上游 f5834c2b）：删除会清掉这些账，
+   * 撤销时要把它们放回去 —— 所以必须在**删除之前**拍。
+   */
+  function getItemsUnderPaths(paths: string[]): StoredPathItems {
+    function isAffected(item: { path: string }) {
+      return isPathAffectedByDeletion(item.path, paths);
+    }
+
+    return {
+      favorites: userStats.value.favorites.filter(isAffected),
+      taggedItems: userStats.value.taggedItems.filter(isAffected),
+      history: userStats.value.history.filter(isAffected),
+      frequentItems: userStats.value.frequentItems.filter(isAffected),
+    };
+  }
+
+  function restoreMissingItems<Item extends { path: string }>(currentItems: Item[], items: Item[]): Item[] {
+    const currentPaths = new Set(currentItems.map(item => item.path));
+    return [...currentItems, ...items.filter(item => !currentPaths.has(item.path))];
+  }
+
+  /**
+   * 把拍下来的账放回去（撤销「移到回收站」时用）。
+   */
+  async function restoreItems(items: StoredPathItems) {
+    const stats = userStats.value;
+    stats.favorites = restoreMissingItems(stats.favorites, items.favorites);
+    stats.taggedItems = restoreMissingItems(stats.taggedItems, items.taggedItems);
+    stats.history = restoreMissingItems(stats.history, items.history);
+    stats.frequentItems = restoreMissingItems(stats.frequentItems, items.frequentItems);
+    await saveStats();
+  }
+
   function replacePathPrefix(path: string, oldPrefix: string, newPrefix: string): string | null {
     if (path === oldPrefix) return newPrefix;
     if (path.startsWith(oldPrefix + '/')) return newPrefix + path.slice(oldPrefix.length);
@@ -1167,6 +1219,9 @@ export const useUserStatsStore = defineStore('userStats', () => {
     clearAllTagged,
     clearAllFrequent,
     handlePathRenamed,
+    handlePathsMoved,
+    getItemsUnderPaths,
+    restoreItems,
     handlePathsDeleted,
   };
 });

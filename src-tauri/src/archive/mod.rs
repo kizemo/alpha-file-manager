@@ -7,4 +7,6 @@ pub mod encoding;
 pub mod extract;
 pub mod jobs;
 
-pub use extract::{extract_zip_to_directory, is_safe_archive_relative_path};
+pub use extract::{
+    extract_zip_to_directory, is_safe_archive_relative_path, shared_root_directory,
+};

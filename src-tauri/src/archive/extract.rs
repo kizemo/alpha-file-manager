@@ -21,6 +21,44 @@ pub fn is_safe_archive_relative_path(path: &Path) -> bool {
         .all(|component| matches!(component, Component::Normal(_) | Component::CurDir))
 }
 
+/// FORK-MODIFICATION 2026-11-28（批次 84，上游 #658）：返回**装下所有条目**的那一个顶层目录，
+/// 没有这样的目录就返回 `None`。
+///
+/// 旧逻辑是「拿**第一个**嵌套条目的首段当根目录，然后对**所有**条目 `strip_prefix`」——
+/// 压缩包含多个顶层文件夹时，`src/main.rs` 被拍平成 `main.rs`，目录结构整个丢掉。
+/// 现在只有「所有条目共享同一首段」且「至少有一个条目是嵌套路径」时才剥这一层。
+pub fn shared_root_directory<I>(entries: I) -> Option<PathBuf>
+where
+    I: IntoIterator<Item = (PathBuf, bool)>,
+{
+    let mut root_dir: Option<PathBuf> = None;
+    let mut has_nested_entry = false;
+
+    for (entry_path, entry_is_dir) in entries {
+        let mut components = entry_path.components();
+        let Some(first_component) = components.next() else {
+            continue;
+        };
+        let entry_is_nested = components.next().is_some();
+
+        // 顶层有散落文件（不是目录、也不是嵌套路径）⇒ 不能剥根。
+        if !entry_is_nested && !entry_is_dir {
+            return None;
+        }
+
+        let first_component_path = Path::new(first_component.as_os_str());
+        match &root_dir {
+            Some(existing_root) if existing_root.as_path() != first_component_path => return None,
+            Some(_) => {}
+            None => root_dir = Some(first_component_path.to_path_buf()),
+        }
+
+        has_nested_entry |= entry_is_nested;
+    }
+
+    root_dir.filter(|_| has_nested_entry)
+}
+
 fn is_zip_password_incorrect(error: &ZipError) -> bool {
     matches!(error, ZipError::InvalidPassword)
 }
@@ -132,7 +170,7 @@ pub fn extract_zip_to_directory_with_sink(
         ZipArchive::new(file).map_err(|error| format!("Failed to read zip archive: {}", error))?;
 
     let total_entries = archive.len().max(1) as u32;
-    let mut root_dir: Option<PathBuf> = None;
+    let mut entry_paths = Vec::with_capacity(archive.len());
 
     for archive_index in 0..archive.len() {
         if let Some(progress_sink) = sink {
@@ -140,17 +178,12 @@ pub fn extract_zip_to_directory_with_sink(
         }
 
         let file = read_entry(&mut archive, archive_index, password)?;
-        let enclosed_path = get_entry_path(&file, encoding)?;
-
-        if root_dir.is_none() {
-            let mut components = enclosed_path.components();
-            if let Some(first_component) = components.next() {
-                if components.next().is_some() {
-                    root_dir = Some(PathBuf::from(first_component.as_os_str()));
-                }
-            }
-        }
+        entry_paths.push((get_entry_path(&file, encoding)?, file.is_dir()));
     }
+
+    // FORK-MODIFICATION 2026-11-28（批次 84，上游 #658）：根目录由**全部**条目共同决定，
+    // 不再由第一个条目一票决定。
+    let root_dir = shared_root_directory(entry_paths);
 
     for archive_index in 0..archive.len() {
         if let Some(progress_sink) = sink {
@@ -301,6 +334,59 @@ mod tests {
 
         let extracted = extract_dir.join("hello.txt");
         assert_eq!(fs::read(&extracted).unwrap(), b"content");
+    }
+
+    fn write_zip_with_files(zip_path: &Path, entry_names: &[&str]) {
+        let mut zip_writer = ZipWriter::new(fs::File::create(zip_path).unwrap());
+        for entry_name in entry_names {
+            let options = zip_file_options();
+            zip_writer.start_file(*entry_name, options).unwrap();
+            zip_writer.write_all(entry_name.as_bytes()).unwrap();
+        }
+        zip_writer.finish().unwrap();
+    }
+
+    // FORK-MODIFICATION 2026-11-28（批次 84，上游 #658）：多顶层文件夹不再被压平。
+    #[test]
+    fn extraction_keeps_folders_when_archive_has_several_top_level_items() {
+        let temp = tempfile::tempdir().unwrap();
+        let zip_path = temp.path().join("project.zip");
+        write_zip_with_files(&zip_path, &["README.md", "src/main.rs", "docs/guide.md"]);
+
+        let extract_dir = temp.path().join("extract");
+        extract_zip_to_directory(&zip_path, &extract_dir, None, None).unwrap();
+
+        assert!(extract_dir.join("README.md").is_file());
+        assert!(extract_dir.join("src").join("main.rs").is_file());
+        assert!(extract_dir.join("docs").join("guide.md").is_file());
+        assert!(!extract_dir.join("main.rs").exists());
+    }
+
+    #[test]
+    fn extraction_keeps_folders_when_top_level_folders_differ() {
+        let temp = tempfile::tempdir().unwrap();
+        let zip_path = temp.path().join("project.zip");
+        write_zip_with_files(&zip_path, &["src/main.rs", "lib/util.rs"]);
+
+        let extract_dir = temp.path().join("extract");
+        extract_zip_to_directory(&zip_path, &extract_dir, None, None).unwrap();
+
+        assert!(extract_dir.join("src").join("main.rs").is_file());
+        assert!(extract_dir.join("lib").join("util.rs").is_file());
+    }
+
+    #[test]
+    fn extraction_strips_single_shared_root_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let zip_path = temp.path().join("project.zip");
+        write_zip_with_files(&zip_path, &["project/README.md", "project/src/main.rs"]);
+
+        let extract_dir = temp.path().join("extract");
+        extract_zip_to_directory(&zip_path, &extract_dir, None, None).unwrap();
+
+        assert!(extract_dir.join("README.md").is_file());
+        assert!(extract_dir.join("src").join("main.rs").is_file());
+        assert!(!extract_dir.join("project").exists());
     }
 
     #[test]

@@ -2,6 +2,7 @@
 // License: GNU GPLv3 or later. See the license file in the project root for more information.
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
+import { getPlatformInfo, isPlatformInfoInitialized } from '@/utils/platform-info';
 import { isVirtualLocationPath } from '@/utils/virtual-path-constants';
 import { getShellParentPath, isShellPath } from '@/utils/shell-paths';
 
@@ -16,12 +17,25 @@ import { getShellParentPath, isShellPath } from '@/utils/shell-paths';
 // 「双击手机 → AFM 跳到位置页」。所以下面每个规范化入口都要先问一句
 // 「这是不是 shell 路径」，是的话原样返回。
 
+// FORK-MODIFICATION 2026-11-28（批次 84，上游 #659）：反斜杠**只在 Windows 上**是分隔符。
+//
+// Linux/macOS 上文件名里带 `\` 是合法的（`back\slash.txt` 就是这么一个文件），
+// 无条件 `replace(/\\/g, '/')` 会把它拆成 `back/slash.txt` —— 点开是另一个东西。
+//
+// 平台信息**未必在首次调用时已就绪**（`app.vue` 的 `init()` 里
+// `platformStore.init()` 要等一次 Tauri invoke 往返），所以拿不到平台时
+// **按「反斜杠是分隔符」处理**（= 旧行为）。这一步是保守方向：宁可暂时沿用旧语义，
+// 也不要在信息未就绪时误判成 POSIX 路径。
+function backslashIsPathSeparator(): boolean {
+  return !isPlatformInfoInitialized() || getPlatformInfo().isWindows;
+}
+
 export default function normalizePath(path: string): string {
   if (isShellPath(path)) {
     return path;
   }
 
-  return path.replace(/\\/g, '/');
+  return backslashIsPathSeparator() ? path.replace(/\\/g, '/') : path;
 }
 
 export function canonicalizePath(path: string): string {

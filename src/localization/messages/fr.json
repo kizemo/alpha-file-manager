@@ -313,6 +313,21 @@
         "thumbnailSizeMedium": "Medium",
         "thumbnailSizeLarge": "Large",
         "thumbnailSizeXLarge": "Extra large"
+      },
+      "defaultTerminal": {
+        "title": "Terminal par défaut",
+        "description": "Choisissez le terminal ouvert par Ouvrir dans un terminal.",
+        "systemDefault": "Terminal du système",
+        "custom": "Personnalisé",
+        "command": "Commande",
+        "commandPlaceholder": "Chemin ou commande, par exemple kitty",
+        "arguments": "Arguments",
+        "argumentsPlaceholder": "--working-directory {placeholder}",
+        "argumentsHint": "Utilisez {placeholder} pour le chemin du dossier. Le chemin est passé comme argument, sans shell. Sans ce marqueur, le terminal démarre dans ce dossier.",
+        "notInstalled": "Ce terminal n'est pas installé. Ouvrir dans un terminal utilisera le terminal du système tant qu'il est absent.",
+        "commandNotFound": "Cette commande est introuvable.",
+        "commandInvalid": "La commande du terminal n'est pas valide.",
+        "argumentsInvalid": "Les arguments ont un guillemet non fermé."
       }
     },
     "actions": {
@@ -449,7 +464,13 @@
       "muteVideoPreviewByDefault": "Couper le son de l'aperçu vidéo par défaut",
       "muteVideoPreviewByDefaultDescription": "Coupe automatiquement le son des vidéos dans l'aperçu du panneau d'informations pour éviter un audio inattendu lors de la navigation dans les dossiers.",
       "autoplayVideoPreview": "Lire automatiquement les aperçus vidéo",
-      "autoplayVideoPreviewDescription": "Démarre la lecture dans l'aperçu du panneau d'informations lorsque vous sélectionnez un fichier vidéo."
+      "autoplayVideoPreviewDescription": "Démarre la lecture dans l'aperçu du panneau d'informations lorsque vous sélectionnez un fichier vidéo.",
+      "autoPreviewFileTypes": "Aperçu automatique",
+      "autoPreviewFileTypesDescription": "Types de fichiers dont l'aperçu se charge dès la sélection. Les types non cochés affichent un bouton \"Charger l'aperçu\".",
+      "autoPreviewMaxSize": "Limite pour les fichiers volumineux",
+      "autoPreviewMaxSizeDescription": "Les PDF et les images en taille réelle plus volumineux affichent un bouton \"Charger l'aperçu\" au lieu de se charger, pour que la sélection afin de renommer ou déplacer reste rapide.",
+      "autoPreviewSizeOption": "{size} Mo",
+      "autoPreviewNoLimit": "Aucune limite"
     },
     "addressBar": {
       "addressBarActions": "Actions de la barre d'adresse",
@@ -957,7 +978,8 @@
     "fileView": "vue fichiers, cadre, sélection, glisser, liste, grille, espacements, remplissage, folder, folders, first, top, sort, sorting, order, ordering, list, files, file, directory, directories, group, grouping, view, precedence",
     "thumbnailCache": "thumbnail, cache, clear, image, video, preview, storage, disk, usage",
     "about": "à propos, version, mise à jour, journal des modifications, github, auteur, site web, wechat, code qr",
-    "settingsTransfer": "export, import, settings, favorites, remote connections, cloud drive, backup, restore"
+    "settingsTransfer": "export, import, settings, favorites, remote connections, cloud drive, backup, restore",
+    "defaultTerminal": "terminal, console, shell, commande, défaut, ouvrir dans un terminal"
   },
   "drag": {
     "holdShiftToChangeMode": "Maintenez [Shift] pour changer de mode",
@@ -1146,6 +1168,12 @@
     "createdNLinks": "0 liens créés | 1 lien créé | {n} liens créés | {n} liens créés",
     "createdNOfNLinks": "{created} liens créés sur {total}",
     "linkCreationPartialFailureDescription": "{count} liens ont échoué. Première erreur : {error}",
+    "storageRestoredFromBackup": "Données enregistrées restaurées depuis une sauvegarde",
+    "storageRestoredFromBackupDescription": "Certaines données enregistrées étaient endommagées. Elles ont été restaurées depuis la sauvegarde du dernier démarrage de l'app, les modifications récentes peuvent donc manquer.",
+    "storageResetToDefaults": "Les données enregistrées ont été réinitialisées",
+    "storageResetToDefaultsDescription": "Certaines données enregistrées étaient endommagées et aucune sauvegarde n'était disponible, elles ont donc été réinitialisées aux valeurs par défaut.",
+    "undo": "Annuler l'opération",
+    "undoFailed": "Impossible d'annuler l'opération",
     "deletingLargeBatch": "Deleting {count} items",
     "deletingLargeBatchDetail": "{files} files · {directories} folders · {size}"
   },
@@ -1277,7 +1305,19 @@
     "openInTerminal": "Ouvrir dans le terminal",
     "noTerminalsFound": "Aucun terminal trouvé",
     "holdModifierForAdmin": "Maintenez {modifier} pour ouvrir en tant qu'administrateur",
-    "defaultLabel": "Par défaut"
+    "defaultLabel": "Par défaut",
+    "errorTitle": "Impossible d'ouvrir le terminal",
+    "openFailed": "Impossible d'ouvrir le terminal",
+    "noTerminalAvailable": "Aucun terminal disponible",
+    "customCommandMissing": "Indiquez une commande pour le terminal personnalisé",
+    "customCommandInvalid": "La commande du terminal personnalisé n'est pas valide",
+    "customArgumentsInvalid": "Les arguments du terminal personnalisé ont un guillemet non fermé",
+    "customCommandNotFound": "La commande du terminal personnalisé est introuvable",
+    "selectedTerminalMissing": "Le terminal sélectionné n'est pas installé",
+    "adminCancelled": "L'approbation de l'administrateur a été annulée.",
+    "adminUnavailable": "Impossible d'ouvrir ce terminal en tant qu'administrateur.",
+    "directoryNotFound": "Répertoire introuvable : {path}",
+    "openedSystemDefault": "Le terminal du système a été ouvert à la place."
   },
   "conflict": "Conflit",
   "conflictDialog": {
@@ -1346,6 +1386,9 @@
     "videos": "Vidéos",
     "video": "Vidéo",
     "pdfPreviewFrameTitle": "Aperçu PDF",
+    "infoPanelLoadPreview": "Charger l'aperçu",
+    "infoPanelPreviewDisabled": "L'aperçu automatique est désactivé pour ce type de fichier",
+    "infoPanelPreviewTooLarge": "Fichier volumineux ({size}). L'aperçu n'est pas chargé automatiquement",
     "otherFiles": "Autres fichiers",
     "itemCount": "{count} éléments",
     "itemCountShort": "{count} él.",

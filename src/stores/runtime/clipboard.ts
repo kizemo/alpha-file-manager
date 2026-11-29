@@ -12,6 +12,7 @@ import {
   getParentPath,
   getSharedSourceDirectory,
   isDestinationInsideAnySourceDirectory,
+  remapDirEntry,
 } from '@/utils/file-operation-paths';
 import { getPathLeafName } from '@/utils/normalize-path';
 import { isVirtualLocationPath } from '@/utils/virtual-locations';
@@ -808,6 +809,27 @@ export const useClipboardStore = defineStore('clipboard', () => {
     }
   }
 
+  /**
+   * 目录（或文件）改名之后，把剪贴板里记着的路径搬到新路径。
+   *
+   * 剪贴板里存的是**条目**（路径 + 名字）：条目本身被改名时名字要跟着换，
+   * 条目在被改名目录之下时只换路径。系统剪贴板也要同步重写一遍 ——
+   * 否则下一次粘贴会拿到一个已经不存在的旧路径。
+   */
+  function remapPaths(oldPath: string, newPath: string): void {
+    const nextItems = clipboardItems.value.map(item => remapDirEntry(item, oldPath, newPath));
+    const changed = nextItems.some((item, index) => item !== clipboardItems.value[index]);
+
+    if (!changed) {
+      return;
+    }
+
+    clipboardItems.value = nextItems;
+    syncToSystemClipboard().catch((error: unknown) => {
+      console.error('Failed to sync renamed clipboard paths:', error);
+    });
+  }
+
   return {
     clipboardType,
     clipboardItems,
@@ -840,6 +862,7 @@ export const useClipboardStore = defineStore('clipboard', () => {
     pasteSavedClipboardImage,
     syncToSystemClipboard,
     syncFromSystemClipboard,
+    remapPaths,
     checkExternalClipboardConsumption,
     clearSystemClipboardFiles,
   };

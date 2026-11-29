@@ -305,6 +305,21 @@
         "thumbnailSizeLarge": "Large",
         "thumbnailSizeXLarge": "Extra large"
       },
+      "defaultTerminal": {
+        "title": "Terminal mặc định",
+        "description": "Chọn terminal được mở bằng Mở trong terminal.",
+        "systemDefault": "Mặc định của hệ thống",
+        "custom": "Tùy chỉnh",
+        "command": "Lệnh",
+        "commandPlaceholder": "Đường dẫn hoặc lệnh, ví dụ kitty",
+        "arguments": "Tham số",
+        "argumentsPlaceholder": "--working-directory {placeholder}",
+        "argumentsHint": "Dùng {placeholder} cho đường dẫn thư mục. Đường dẫn được truyền như một tham số, không qua shell. Nếu bỏ qua, terminal sẽ mở trong thư mục đó.",
+        "notInstalled": "Terminal này chưa được cài. Mở trong terminal sẽ dùng mặc định của hệ thống cho đến khi nó có sẵn.",
+        "commandNotFound": "Không tìm thấy lệnh này.",
+        "commandInvalid": "Lệnh terminal không hợp lệ.",
+        "argumentsInvalid": "Tham số có dấu nháy chưa đóng."
+      },
       "startupPage": {
         "title": "Trang khởi động",
         "description": "Chọn trang hiển thị khi ứng dụng khởi động.",
@@ -449,7 +464,13 @@
       "muteVideoPreviewByDefault": "Tắt tiếng xem trước video theo mặc định",
       "muteVideoPreviewByDefaultDescription": "Tự động tắt tiếng video trong khu vực xem trước bảng thông tin để tránh phát âm thanh bất ngờ khi duyệt thư mục.",
       "autoplayVideoPreview": "Tự động phát xem trước video",
-      "autoplayVideoPreviewDescription": "Bắt đầu phát trong khu vực xem trước bảng thông tin khi bạn chọn tệp video."
+      "autoplayVideoPreviewDescription": "Bắt đầu phát trong khu vực xem trước bảng thông tin khi bạn chọn tệp video.",
+      "autoPreviewFileTypes": "Xem trước tự động",
+      "autoPreviewFileTypesDescription": "Các loại tệp được tải bản xem trước ngay khi chọn. Các loại không được đánh dấu sẽ hiển thị nút \"Tải bản xem trước\".",
+      "autoPreviewMaxSize": "Giới hạn tệp lớn",
+      "autoPreviewMaxSizeDescription": "Các tệp PDF và hình ảnh kích thước đầy đủ lớn hơn sẽ hiển thị nút \"Tải bản xem trước\" thay vì tải ngay, để việc chọn tệp để đổi tên hoặc di chuyển vẫn nhanh.",
+      "autoPreviewSizeOption": "{size} MB",
+      "autoPreviewNoLimit": "Không giới hạn"
     },
     "addressBar": {
       "addressBarActions": "Hành động trên thanh địa chỉ",
@@ -952,6 +973,7 @@
     "infoPanelPreview": "info, panel, preview, image, thumbnail, memory, original, video, mute, autoplay",
     "performance": "performance, memory, quick view, print, window, launch, preload",
     "fileView": "chế độ xem tệp, khung kéo, chọn hộp, kéo chọn, danh sách, lưới, khoảng cách, đệm, folder, folders, first, top, sort, sorting, order, ordering, list, files, file, directory, directories, group, grouping, view, precedence",
+    "defaultTerminal": "terminal, console, shell, lệnh, mặc định, mở trong terminal",
     "tabsWorkspaces": "tab, không gian làm việc, đóng, tab cuối, tab mặc định",
     "defaultDirectory": "home, locations, máy tính, ổ đĩa, thư mục mặc định, tab mới, đường dẫn tùy chỉnh",
     "startupPage": "trang khởi động, khởi động, mở khi khởi động, trang chủ, truy cập nhanh, navigator, trang gần nhất, khôi phục, trang",
@@ -1146,6 +1168,12 @@
     "createdNLinks": "Đã tạo 0 liên kết | Đã tạo 1 liên kết | Đã tạo {n} liên kết | Đã tạo {n} liên kết",
     "createdNOfNLinks": "Đã tạo {created} trên {total} liên kết",
     "linkCreationPartialFailureDescription": "{count} liên kết thất bại. Lỗi đầu tiên: {error}",
+    "storageRestoredFromBackup": "Đã khôi phục dữ liệu đã lưu từ bản sao lưu",
+    "storageRestoredFromBackupDescription": "Một số dữ liệu đã lưu bị hỏng. Dữ liệu đã được khôi phục từ bản sao lưu tạo ở lần khởi động ứng dụng gần nhất, nên các thay đổi gần đây có thể bị thiếu.",
+    "storageResetToDefaults": "Đã đặt lại dữ liệu đã lưu",
+    "storageResetToDefaultsDescription": "Một số dữ liệu đã lưu bị hỏng và không có bản sao lưu nào, nên dữ liệu đã được đặt lại về mặc định.",
+    "undo": "Hoàn tác",
+    "undoFailed": "Không thể hoàn tác",
     "deletingLargeBatch": "Deleting {count} items",
     "deletingLargeBatchDetail": "{files} files · {directories} folders · {size}"
   },
@@ -1277,7 +1305,19 @@
     "openInTerminal": "Mở trong terminal",
     "noTerminalsFound": "Không tìm thấy terminal nào",
     "holdModifierForAdmin": "Giữ {modifier} để mở với quyền quản trị",
-    "defaultLabel": "Mặc định"
+    "defaultLabel": "Mặc định",
+    "errorTitle": "Không mở được terminal",
+    "openFailed": "Không mở được terminal",
+    "noTerminalAvailable": "Không có terminal nào",
+    "customCommandMissing": "Nhập lệnh cho terminal tùy chỉnh",
+    "customCommandInvalid": "Lệnh của terminal tùy chỉnh không hợp lệ",
+    "customArgumentsInvalid": "Tham số của terminal tùy chỉnh có dấu nháy chưa đóng",
+    "customCommandNotFound": "Không tìm thấy lệnh của terminal tùy chỉnh",
+    "selectedTerminalMissing": "Terminal đã chọn chưa được cài",
+    "adminCancelled": "Đã hủy phê duyệt quản trị viên.",
+    "adminUnavailable": "Không thể mở terminal này với quyền quản trị.",
+    "directoryNotFound": "Không tìm thấy thư mục: {path}",
+    "openedSystemDefault": "Đã mở terminal mặc định của hệ thống."
   },
   "conflict": "Xung đột",
   "conflictDialog": {
@@ -1344,6 +1384,9 @@
     "videos": "Video",
     "video": "Video",
     "pdfPreviewFrameTitle": "Xem trước PDF",
+    "infoPanelLoadPreview": "Tải bản xem trước",
+    "infoPanelPreviewDisabled": "Xem trước tự động đã tắt cho loại tệp này",
+    "infoPanelPreviewTooLarge": "Tệp lớn ({size}). Bản xem trước không tự động tải",
     "otherFiles": "Tập tin khác",
     "itemCount": "{count} mục",
     "itemCountShort": "{count} mục",

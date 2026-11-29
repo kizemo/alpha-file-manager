@@ -11,6 +11,8 @@ import {
 } from '@/stores/schemas/user-settings';
 import type { StorageAdapter } from '@/stores/schemas/schema-utils';
 import { BUILTIN_NAVIGATOR_ICON_THEME_IDS } from '@/types/icon-theme';
+// FORK-MODIFICATION 2026-11-29: 移植上游 #652 —— 自动预览的默认大小阈值。
+import { DEFAULT_AUTO_PREVIEW_MAX_SIZE_MB } from '@/modules/navigator/components/info-panel/utils/info-panel-preview-gate';
 
 function createStorageAdapter(initialEntries: Record<string, unknown>): StorageAdapter & {
   values: Map<string, unknown>;
@@ -479,5 +481,43 @@ describe('migrateUserSettingsStorage', () => {
     expect(storage.values.get('infusion.pages.global.mixBlendMode')).toBe('overlay');
     expect(storage.values.get('infusion.pages.global.opacity')).toBe(20);
     expect([...storage.values.keys()].filter(key => /blendTarget|blendTint/.test(key))).toEqual([]);
+  });
+
+  // FORK-MODIFICATION 2026-11-29: 移植上游 #577/#652 —— 信息面板可见性 + 自动预览默认值。
+  //
+  // 这一步存在的理由跟 foldersFirst、scanDepth 一样：只改默认对象对已装机的用户
+  // 无效（老用户磁盘上没有这些键），必须靠 schema 版本递进把默认值补进去。
+  it('defaults info panel visibility and auto preview settings when migrating from schema version 33', async () => {
+    const storage = createStorageAdapter({
+      [USER_SETTINGS_SCHEMA_VERSION_KEY]: 33,
+    });
+
+    await migrateUserSettingsStorage(storage);
+
+    expect(storage.values.get('navigator.infoPanel.show')).toBe(true);
+    expect(storage.values.get('navigator.infoPanel.autoPreviewFileTypes.image')).toBe(true);
+    expect(storage.values.get('navigator.infoPanel.autoPreviewFileTypes.video')).toBe(true);
+    expect(storage.values.get('navigator.infoPanel.autoPreviewFileTypes.audio')).toBe(true);
+    expect(storage.values.get('navigator.infoPanel.autoPreviewFileTypes.pdf')).toBe(true);
+    expect(storage.values.get('navigator.infoPanel.autoPreviewFileTypes.text')).toBe(true);
+    expect(storage.values.get('navigator.infoPanel.autoPreviewMaxSizeMb')).toBe(DEFAULT_AUTO_PREVIEW_MAX_SIZE_MB);
+    expect(storage.values.get(USER_SETTINGS_SCHEMA_VERSION_KEY)).toBe(USER_SETTINGS_SCHEMA_VERSION);
+  });
+
+  it('keeps a hidden info panel and disabled auto preview types when migrating', async () => {
+    // 用户主动收起过面板、主动关掉视频自动预览、自己调过阈值：升级不该冲掉。
+    const storage = createStorageAdapter({
+      [USER_SETTINGS_SCHEMA_VERSION_KEY]: 33,
+      'navigator.infoPanel.show': false,
+      'navigator.infoPanel.autoPreviewFileTypes.video': false,
+      'navigator.infoPanel.autoPreviewMaxSizeMb': 100,
+    });
+
+    await migrateUserSettingsStorage(storage);
+
+    expect(storage.values.get('navigator.infoPanel.show')).toBe(false);
+    expect(storage.values.get('navigator.infoPanel.autoPreviewFileTypes.video')).toBe(false);
+    expect(storage.values.get('navigator.infoPanel.autoPreviewMaxSizeMb')).toBe(100);
+    expect(storage.values.get('navigator.infoPanel.autoPreviewFileTypes.image')).toBe(true);
   });
 });

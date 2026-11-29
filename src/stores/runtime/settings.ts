@@ -221,6 +221,7 @@ export const useSettingsStore = defineStore('settings', () => {
       { default: StartupPageSection },
       { default: PerformanceSection },
       { default: FileViewSection },
+      { default: DefaultTerminalSection },
       { default: ThemeSection },
       { default: HomePageMediaBannerSection },
       { default: DriveCardSection },
@@ -258,6 +259,7 @@ export const useSettingsStore = defineStore('settings', () => {
       import('@/modules/settings/ui/categories/general/startup-page.vue'),
       import('@/modules/settings/ui/categories/general/performance.vue'),
       import('@/modules/settings/ui/categories/general/file-view.vue'),
+      import('@/modules/settings/ui/categories/general/default-terminal.vue'),
       import('@/modules/settings/ui/categories/appearance/theme.vue'),
       import('@/modules/settings/ui/categories/appearance/home-page-media-banner.vue'),
       import('@/modules/settings/ui/categories/appearance/drive-card.vue'),
@@ -329,6 +331,14 @@ export const useSettingsStore = defineStore('settings', () => {
         titleKey: 'settings.general.fileView.title',
         tags: 'settingsTags.fileView',
         component: markRaw(FileViewSection),
+        category: 'general',
+      },
+      // 上游 #578（a7e7d05a）：可选默认终端设置区段。
+      {
+        key: 'defaultTerminal',
+        titleKey: 'settings.general.defaultTerminal.title',
+        tags: 'settingsTags.defaultTerminal',
+        component: markRaw(DefaultTerminalSection),
         category: 'general',
       },
       {

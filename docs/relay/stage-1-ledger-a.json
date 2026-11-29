@@ -1,0 +1,13 @@
+{
+  "append_stage": {
+    "id": 1,
+    "title": "batch84 upstream-658-659",
+    "deliverable": "Port upstream #658 (archive extraction no longer flattens archives with several top-level items) and #659 (a backslash in a file name is no longer read as a separator on Linux/macOS) into AFM.",
+    "acceptance": "Rust unit tests for shared_root_directory (3 cases: several top-level items / differing top-level folders / single shared root folder) and a platform-aware frontend vitest for normalizePath; every criterion must have discriminating power (good sample green, bad sample red, both logged); npm run ts clean; eslint 0 problems on every touched file; npm run test:unit:run green; cargo test --lib green on pinned toolchain 1.90.0-x86_64-pc-windows-msvc."
+  },
+  "notes_append": [
+    "Previous chain (batch 73) ended blocked with explicit user approval and was archived byte-identically at docs\\relay\\archive\\relay-2026-11-27-batch73-blocked.json (sha256 E78B45E66932B0597D67B0267BA25F36AEEEEEF94F3E0FEB53E80EEABFBFE1C4, 12716 bytes; both values re-read from disk by stage 1, not copied from a prompt). The live docs\\relay.json is a NEW chain bootstrapped for batches 84-92 (max_stages=9).",
+    "Stage 1 (batch 84) started 2026-11-28 by session mvs_943352f199e14bf2b8f82e2c5e8b302b. Plan correction found while reading the tree: docs\\plan-2026-11-28-batch83-upstream-inventory.md section 2.2 states that src\\utils\\__tests__\\normalize-path.test.ts is missing, but that file EXISTS in AFM - the upstream test file must be extended, not created.",
+    "Stage 1 write set (declared to the worker sub-session): src-tauri\\src\\archive\\extract.rs, src-tauri\\src\\archive\\mod.rs, src-tauri\\src\\extensions\\archives.rs, src-tauri\\src\\utils.rs, src-tauri\\src\\file_operations.rs, src\\utils\\normalize-path.ts, src\\utils\\__tests__\\normalize-path.test.ts, src\\main.ts (conditional), .superpowers\\sdd\\b84\\**."
+  ]
+}

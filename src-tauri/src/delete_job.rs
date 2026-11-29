@@ -19,6 +19,7 @@ use crate::delete_tree::{self, DeleteOutcome, DeleteProgress, ScanOutcome};
 use crate::utils::minimize_delete_paths;
 use serde::Serialize;
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use tauri::{AppHandle, Emitter};
@@ -583,6 +584,121 @@ pub fn cancel_delete_job(job_id: String) -> DeleteCancelOutcome {
     }
 }
 
+// FORK-MODIFICATION 2026-11-29（移植上游 f5834c2b）：把回收站里的条目放回原处。
+//
+// 「删掉了能不能捞回来」是文件操作最要紧的兜底。上游把它做成
+// `restore_trashed_items` 命令：按**原路径**去回收站里挑出对应条目
+// （同一条路径可能被删过多次 ⇒ 取最近的那一次），再放回原处。
+//
+// macOS 的回收站没有「放回原处」的等价能力 ⇒ 那里直接报不支持。
+
+/// 路径是否存在（文件、目录或软链接）。
+///
+/// 用 `symlink_metadata`：悬空的软链接也算「存在」—— 恢复会撞上它，
+/// 所以这里必须当它存在。
+#[cfg(not(target_os = "macos"))]
+fn path_entry_exists(path: &Path) -> bool {
+    path.symlink_metadata().is_ok()
+}
+
+/// 回收站条目的新旧次序（越大越新）。
+#[cfg(not(target_os = "macos"))]
+fn trashed_item_order(item: &trash::TrashItem) -> i64 {
+    // Linux 上 trash crate 可能拿不到删除时间，退回用 .trashinfo 文件的修改时间。
+    #[cfg(unix)]
+    {
+        std::fs::metadata(&item.id)
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|elapsed| elapsed.as_nanos() as i64)
+            .unwrap_or(0)
+    }
+
+    #[cfg(not(unix))]
+    {
+        item.time_deleted
+    }
+}
+
+/// 路径的比较键：统一分隔符，Windows 上再折叠大小写。
+#[cfg(not(target_os = "macos"))]
+fn original_path_key(path: &Path) -> String {
+    let normalized = crate::utils::normalize_path(&path.to_string_lossy());
+
+    if cfg!(windows) {
+        normalized.to_lowercase()
+    } else {
+        normalized
+    }
+}
+
+/// 按原路径挑出回收站里的条目：同一条路径取**最近**的那一次删除。
+///
+/// 取最近一次是因为同一条路径可能被反复删过；只认最老的那次会把用户
+/// 上一轮的文件捞回来，而不是刚刚删掉的那一份。
+#[cfg(not(target_os = "macos"))]
+fn select_trashed_items(
+    trashed_items: Vec<trash::TrashItem>,
+    paths: &[String],
+) -> Result<Vec<trash::TrashItem>, String> {
+    let wanted_keys: std::collections::HashSet<String> = paths
+        .iter()
+        .map(|path| original_path_key(Path::new(path)))
+        .collect();
+    let mut newest_items: HashMap<String, trash::TrashItem> = HashMap::new();
+
+    for item in trashed_items {
+        let key = original_path_key(&item.original_path());
+
+        if !wanted_keys.contains(&key) {
+            continue;
+        }
+
+        let is_newest = newest_items
+            .get(&key)
+            .is_none_or(|current| trashed_item_order(&item) > trashed_item_order(current));
+
+        if is_newest {
+            newest_items.insert(key, item);
+        }
+    }
+
+    paths
+        .iter()
+        .map(|path| {
+            newest_items
+                .remove(&original_path_key(Path::new(path)))
+                .ok_or_else(|| format!("Not found in the trash: {}", path))
+        })
+        .collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn restore_trashed_items_blocking(paths: Vec<String>) -> Result<(), String> {
+    // 原处已经有东西就不恢复 —— 覆盖用户文件比恢复失败更糟。
+    if let Some(existing_path) = paths.iter().find(|path| path_entry_exists(Path::new(path))) {
+        return Err(format!("Path already exists: {}", existing_path));
+    }
+
+    let trashed_items = trash::os_limited::list().map_err(crate::utils::format_trash_error)?;
+    let items = select_trashed_items(trashed_items, &paths)?;
+    trash::os_limited::restore_all(items).map_err(crate::utils::format_trash_error)
+}
+
+#[cfg(target_os = "macos")]
+fn restore_trashed_items_blocking(_paths: Vec<String>) -> Result<(), String> {
+    Err("Restoring from the trash is not supported on macOS".to_string())
+}
+
+/// 把这些路径对应的回收站条目放回原处。
+#[tauri::command]
+pub async fn restore_trashed_items(paths: Vec<String>) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || restore_trashed_items_blocking(paths))
+        .await
+        .map_err(|error| format!("Restore task failed: {}", error))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -680,5 +796,51 @@ mod tests {
         assert_eq!(byte_percent(10, Some(100)), Some(10));
         assert_eq!(byte_percent(10, None), None);
         assert_eq!(byte_percent(10, Some(0)), None);
+    }
+
+    // FORK-MODIFICATION 2026-11-29（移植上游 f5834c2b）：同一条路径被删过多次时，
+    // 恢复必须捞回**最近**的那一份，而不是最老的那一份。
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn restore_selects_the_newest_trashed_item_for_each_path() {
+        use std::fs;
+        use std::path::PathBuf;
+
+        let temp = tempfile::tempdir().unwrap();
+        let original_parent = temp.path().to_path_buf();
+        let trashed_item = |id: &str, name: &str, time_deleted: i64| {
+            let info_path: PathBuf = temp.path().join(id);
+            fs::write(&info_path, b"info").unwrap();
+            fs::File::options()
+                .write(true)
+                .open(&info_path)
+                .unwrap()
+                .set_modified(
+                    std::time::UNIX_EPOCH + std::time::Duration::from_secs(time_deleted as u64),
+                )
+                .unwrap();
+            trash::TrashItem {
+                id: info_path.into_os_string(),
+                name: name.into(),
+                original_parent: original_parent.clone(),
+                time_deleted,
+            }
+        };
+        let items = vec![
+            trashed_item("old", "a.txt", 100),
+            trashed_item("new", "a.txt", 200),
+            trashed_item("other", "b.txt", 300),
+        ];
+        let wanted = original_parent
+            .join("a.txt")
+            .to_string_lossy()
+            .replace('\\', "/");
+
+        let selected = select_trashed_items(items, &[wanted]).unwrap();
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].time_deleted, 200);
+
+        let missing = original_parent.join("c.txt").to_string_lossy().to_string();
+        assert!(select_trashed_items(Vec::new(), &[missing]).is_err());
     }
 }

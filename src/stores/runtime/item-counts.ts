@@ -6,6 +6,7 @@ import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import type { DirEntry, DirEntryItemCount, DirItemCountOptions } from '@/types/dir-entry';
+import { rekeyPathMap } from '@/utils/rekey-path-map';
 import normalizePath from '@/utils/normalize-path';
 
 export type ItemCountStatus = 'loading' | 'loaded' | 'error';
@@ -224,6 +225,25 @@ export const useItemCountsStore = defineStore('item-counts', () => {
     displayRevision.value++;
   }
 
+  /**
+   * 目录（或文件）改名之后，把条目数缓存的键搬到新路径。
+   *
+   * 键命中的范围是「旧路径本身」和「旧路径之下的所有子路径」——
+   * 改的是文件夹时，它里面每个子目录的条目数也一起搬。
+   * 搬完要让界面重画一次（显示与排序的版本号都加一）。
+   */
+  function remapPath(oldPath: string, newPath: string): void {
+    const changed = rekeyPathMap(countsByPath, oldPath, newPath, (entry, nextPath) => ({
+      ...entry,
+      path: nextPath,
+    }));
+
+    if (changed) {
+      displayRevision.value++;
+      sortRevision.value++;
+    }
+  }
+
   function refreshSortRevision(): void {
     sortRevision.value++;
   }
@@ -256,6 +276,7 @@ export const useItemCountsStore = defineStore('item-counts', () => {
     primeItemCounts,
     requestItemCountsBatch,
     syncIncludeHiddenFiles,
+    remapPath,
     invalidate,
     clear,
   };

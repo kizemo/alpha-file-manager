@@ -305,6 +305,21 @@
         "thumbnailSizeLarge": "Large",
         "thumbnailSizeXLarge": "Extra large"
       },
+      "defaultTerminal": {
+        "title": "Terminale predefinito",
+        "description": "Scegli quale terminale si apre con Apri nel terminale.",
+        "systemDefault": "Predefinito di sistema",
+        "custom": "Personalizzato",
+        "command": "Comando",
+        "commandPlaceholder": "Percorso o comando, ad esempio kitty",
+        "arguments": "Argomenti",
+        "argumentsPlaceholder": "--working-directory {placeholder}",
+        "argumentsHint": "Usa {placeholder} per il percorso della cartella. Il percorso viene passato come argomento, non tramite una shell. Se manca, il terminale si avvia in quella cartella.",
+        "notInstalled": "Questo terminale non è installato. Apri nel terminale userà quello di sistema finché non è disponibile.",
+        "commandNotFound": "Comando non trovato.",
+        "commandInvalid": "Il comando del terminale non è valido.",
+        "argumentsInvalid": "Gli argomenti hanno virgolette non chiuse."
+      },
       "startupPage": {
         "title": "Pagina di avvio",
         "description": "Scegli quale pagina mostrare all'avvio dell'app.",
@@ -449,7 +464,13 @@
       "muteVideoPreviewByDefault": "Disattiva l'audio dell'anteprima video per impostazione predefinita",
       "muteVideoPreviewByDefaultDescription": "Disattiva automaticamente l'audio dei video nell'anteprima del pannello informativo per evitare suoni imprevisti durante la navigazione delle cartelle.",
       "autoplayVideoPreview": "Riproduci automaticamente le anteprime video",
-      "autoplayVideoPreviewDescription": "Avvia la riproduzione nell'anteprima del pannello informativo quando selezioni un file video."
+      "autoplayVideoPreviewDescription": "Avvia la riproduzione nell'anteprima del pannello informativo quando selezioni un file video.",
+      "autoPreviewFileTypes": "Anteprima automatica",
+      "autoPreviewFileTypesDescription": "Tipi di file la cui anteprima viene caricata appena li selezioni. I tipi non selezionati mostrano il pulsante \"Carica anteprima\".",
+      "autoPreviewMaxSize": "Limite per file grandi",
+      "autoPreviewMaxSizeDescription": "I PDF e le immagini a dimensione piena più grandi mostrano il pulsante \"Carica anteprima\" invece di caricarsi, così selezionarli per rinominarli o spostarli resta veloce.",
+      "autoPreviewSizeOption": "{size} MB",
+      "autoPreviewNoLimit": "Nessun limite"
     },
     "addressBar": {
       "addressBarActions": "Azioni della barra degli indirizzi",
@@ -952,6 +973,7 @@
     "infoPanelPreview": "info, panel, preview, image, thumbnail, memory, original, video, mute, autoplay",
     "performance": "performance, memory, quick view, print, window, launch, preload",
     "fileView": "vista file, riquadro, selezione, trascinamento, elenco, griglia, spazi, padding, folder, folders, first, top, sort, sorting, order, ordering, list, files, file, directory, directories, group, grouping, view, precedence",
+    "defaultTerminal": "terminale, console, shell, comando, predefinito, apri nel terminale",
     "tabsWorkspaces": "schede, spazi di lavoro, chiudi, ultima scheda, scheda predefinita",
     "defaultDirectory": "home, locations, questo PC, computer, unità, cartella predefinita, nuova scheda, percorso personalizzato",
     "startupPage": "pagina di avvio, avvio, apri all’avvio, home, accesso rapido, navigator, ultima pagina, ripristina, pagina",
@@ -1146,6 +1168,12 @@
     "createdNLinks": "Creati 0 collegamenti | Creato 1 collegamento | Creati {n} collegamenti | Creati {n} collegamenti",
     "createdNOfNLinks": "Creati {created} link su {total}",
     "linkCreationPartialFailureDescription": "{count} link non riusciti. Primo errore: {error}",
+    "storageRestoredFromBackup": "Dati salvati ripristinati da un backup",
+    "storageRestoredFromBackupDescription": "Alcuni dati salvati erano danneggiati. Sono stati ripristinati dal backup creato all'ultimo avvio dell'app, quindi le modifiche recenti potrebbero mancare.",
+    "storageResetToDefaults": "I dati salvati sono stati reimpostati",
+    "storageResetToDefaultsDescription": "Alcuni dati salvati erano danneggiati e non era disponibile alcun backup, quindi sono stati reimpostati ai valori predefiniti.",
+    "undo": "Annulla operazione",
+    "undoFailed": "Impossibile annullare l'operazione",
     "deletingLargeBatch": "Deleting {count} items",
     "deletingLargeBatchDetail": "{files} files · {directories} folders · {size}"
   },
@@ -1277,7 +1305,19 @@
     "openInTerminal": "Apri nel terminale",
     "noTerminalsFound": "Nessun terminale trovato",
     "holdModifierForAdmin": "Tieni premuto {modifier} per aprire come amministratore",
-    "defaultLabel": "Predefinito"
+    "defaultLabel": "Predefinito",
+    "errorTitle": "Impossibile aprire il terminale",
+    "openFailed": "Impossibile aprire il terminale",
+    "noTerminalAvailable": "Nessun terminale disponibile",
+    "customCommandMissing": "Inserisci un comando per il terminale personalizzato",
+    "customCommandInvalid": "Il comando del terminale personalizzato non è valido",
+    "customArgumentsInvalid": "Gli argomenti del terminale personalizzato hanno virgolette non chiuse",
+    "customCommandNotFound": "Il comando del terminale personalizzato non è stato trovato",
+    "selectedTerminalMissing": "Il terminale selezionato non è installato",
+    "adminCancelled": "L'approvazione dell'amministratore è stata annullata.",
+    "adminUnavailable": "Non è possibile aprire questo terminale come amministratore.",
+    "directoryNotFound": "Directory non trovata: {path}",
+    "openedSystemDefault": "È stato aperto il terminale predefinito di sistema."
   },
   "conflict": "Conflitto",
   "conflictDialog": {
@@ -1344,6 +1384,9 @@
     "videos": "Video",
     "video": "Video",
     "pdfPreviewFrameTitle": "Anteprima PDF",
+    "infoPanelLoadPreview": "Carica anteprima",
+    "infoPanelPreviewDisabled": "L'anteprima automatica è disattivata per questo tipo di file",
+    "infoPanelPreviewTooLarge": "File grande ({size}). L'anteprima non viene caricata automaticamente",
     "otherFiles": "Altri file",
     "itemCount": "{count} elementi",
     "itemCountShort": "{count} elem.",

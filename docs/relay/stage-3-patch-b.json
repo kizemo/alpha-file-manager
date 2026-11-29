@@ -1,0 +1,12 @@
+{
+  "stage_done": 3,
+  "stage_fields": {
+    "tool_calls": 78
+  },
+  "bump_current_stage": true,
+  "next_session_id": "mvs_19a9e066288540b2adf8549fdab879cb",
+  "notes_append": [
+    "Stage 3 (batch 86 = upstream #654) is closed: status=running, current_stage moves 3 -> 4, stage row id 3 is marked done with its result, write set, gates and discrimination verdict. The next link was created with the built-in session_create tool (agent_name me, title relay-04of09-batch87-upstream-580, workspace_dir F:\\soft\\00selfmade\\filemanager\\sigma-file-manager, model minimax/MiniMax-M3, content = the full text of docs\\relay\\next-relay-prompt.txt regenerated for stage 4) and its session id is mvs_19a9e066288540b2adf8549fdab879cb; the chain lock is transferred to it with relay-lock.ps1 -Action adopt. Stage 4 = batch 87 = upstream #580 (case-only rename must not be rejected as a duplicate name), plan section 3.1, upstream commit 19f83a92; its stage row (id 4) is registered in this ledger with the deliverable and the acceptance criteria.",
+    "Stage 4 briefing points that matter for the next link. (1) The defect is already located in AFM, not hypothetical: src-tauri/src/file_operations.rs:1858 refuses a rename with `if dest_path.exists()`, so on Windows `a.txt -> A.txt` is misjudged as a duplicate name; two more exists-guards sit at :1580 and :2036 and must be audited too. (2) The plan rates this batch code 20%, effort LARGE (3-5 days) and risk MID-HIGH, because upstream also rekeys the frontend selection and path maps - cover at least four paths: same-volume case-only rewrite, cross-volume, real name conflict, directory rename. (3) AFM is missing src/utils/rename-conflict.ts, src/utils/rekey-path-map.ts, src/composables/record-renamed-path.ts and the whole src/modules/navigator/components/navigation-panel/ tree that upstream also touches; AFM does have use-file-browser-navigation.ts, use-file-browser-selection.ts and use-dir-entry-actions.ts. (4) The acceptance criterion demands a discriminating shape: a case-only rename must be ACCEPTED while a genuine duplicate name is still REFUSED, each protected behaviour needs its own mutation turning a NAMED test red, and the good sample must stay green. (5) The stage conclusion document for stage 4 is docs/relay/stage-4-inventory.md."
+  ]
+}

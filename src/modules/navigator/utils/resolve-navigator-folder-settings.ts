@@ -2,7 +2,10 @@
 // License: GNU GPLv3 or later. See the license file in the project root for more information.
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
-import { normalizePathForComparison } from '@/utils/file-operation-paths';
+// FORK-MODIFICATION 2026-11-29（移植上游 19f83a92）：改用共享的前缀替换件 ——
+// 它保留**新路径的大小写**，而本地那份会把新前缀整个小写化，
+// 于是「只改大小写」的改名在设置里会变成「改名之后设置丢了」。
+import { normalizePathForComparison, replacePathPrefix } from '@/utils/file-operation-paths';
 import { isRecord } from '@/stores/schemas/schema-utils';
 import { isListSortColumn } from '@/modules/navigator/components/file-browser/utils/file-browser-sort-columns';
 import type {
@@ -211,26 +214,6 @@ export function createNavigatorFolderSettingsWriteSnapshot(
   };
 }
 
-function replacePathPrefix(path: string, oldPrefix: string, newPrefix: string): string | null {
-  const comparablePath = normalizePathForComparison(path);
-  const comparableOldPrefix = normalizePathForComparison(oldPrefix);
-  const comparableNewPrefix = normalizePathForComparison(newPrefix);
-
-  if (!comparablePath || !comparableOldPrefix || !comparableNewPrefix) {
-    return null;
-  }
-
-  if (comparablePath === comparableOldPrefix) {
-    return comparableNewPrefix;
-  }
-
-  if (comparablePath.startsWith(`${comparableOldPrefix}/`)) {
-    return comparableNewPrefix + comparablePath.slice(comparableOldPrefix.length);
-  }
-
-  return null;
-}
-
 function folderSettingsKeyExists(
   folderSettings: StoredNavigatorFolderSettingsMap,
   path: string,
@@ -251,31 +234,38 @@ export function remapNavigatorFolderSettingsPaths(
   oldPath: string,
   newPath: string,
 ): StoredNavigatorFolderSettingsMap | null {
-  const oldPrefix = normalizePathForComparison(oldPath);
-  const newPrefix = normalizePathForComparison(newPath);
-
-  if (!oldPrefix || !newPrefix || oldPrefix === newPrefix) {
-    return null;
-  }
-
   let didChange = false;
   const nextMap: StoredNavigatorFolderSettingsMap = {};
 
   for (const [path, settings] of Object.entries(folderSettings)) {
-    const remappedPath = replacePathPrefix(path, oldPrefix, newPrefix);
+    const remappedPath = replacePathPrefix(path, oldPath, newPath);
 
     if (remappedPath === null) {
       nextMap[path] = settings;
       continue;
     }
 
-    didChange = true;
+    // FORK-MODIFICATION 2026-11-29（移植上游 19f83a92）：AFM 的 folderSettings
+    // 是**按比较键**存的（`getStoredNavigatorFolderSettingsMap` 用
+    // `normalizePathForComparison` 归一化，Windows 上就是小写）。
+    //
+    // 上游那份共享件保留新路径的**大小写**，直接拿来当键，等于把
+    // 保留大小写的键混进同一批设置里 —— 读写两侧口径不一致，
+    // 结果就是「改完名，目录设置丢了」。所以新键要归一化回比较键。
+    const comparisonKey = normalizePathForComparison(remappedPath);
 
-    if (folderSettingsKeyExists(folderSettings, remappedPath, path)) {
+    if (comparisonKey === path) {
+      nextMap[path] = settings;
       continue;
     }
 
-    nextMap[remappedPath] = settings;
+    didChange = true;
+
+    if (folderSettingsKeyExists(folderSettings, comparisonKey, path)) {
+      continue;
+    }
+
+    nextMap[comparisonKey] = settings;
   }
 
   return didChange ? nextMap : null;

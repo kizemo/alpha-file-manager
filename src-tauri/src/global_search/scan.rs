@@ -19,16 +19,17 @@ use super::incremental::{
 };
 use super::index::{
     calculate_dir_size, cleanup_orphan_index_dirs, clear_index, create_bulk_index_writer,
-    create_fresh_index, index_dir, merge_index_segments, open_or_create_index, read_meta,
-    remove_dir_force, replace_index_dir, staging_index_dir, validate_index, validate_staged_index,
-    write_meta, GlobalSearchMeta, SCHEMA_VERSION,
+    create_fresh_index, describe_staged_index_failure, index_dir, merge_index_segments,
+    open_existing_index, open_or_create_index, read_meta, remove_dir_force, replace_index_dir,
+    restore_latest_index_backup, staging_index_dir, validate_index, validate_staged_index, write_meta,
+    GlobalSearchMeta, SCHEMA_VERSION,
 };
 use super::index_watcher::{self, WatcherSnapshot};
 use super::state::{now_millis, GlobalSearchIndexFields, GlobalSearchState, GLOBAL_SEARCH_STATE};
 use super::types::{
-    GlobalSearchDriveScanError, GlobalSearchScanMode, GlobalSearchScanOutcome,
-    GlobalSearchScanPhase, GlobalSearchScanReason, GlobalSearchSettings, GlobalSearchStatus,
-    IndexPathsSettings,
+    GlobalSearchDriveScanError, GlobalSearchScanFailure, GlobalSearchScanMode,
+    GlobalSearchScanOutcome, GlobalSearchScanPhase, GlobalSearchScanReason, GlobalSearchSettings,
+    GlobalSearchStatus, IndexPathsSettings,
 };
 
 const STATUS_UPDATE_INTERVAL: u64 = 500;
@@ -71,6 +72,7 @@ fn meta_from_status(state: &GlobalSearchState) -> GlobalSearchMeta {
         incremental_ready: state.status.incremental_ready,
         incremental_watcher_generation: state.status.incremental_watcher_generation,
         last_incremental_failed: state.status.last_incremental_failed,
+        last_failed_scan: state.status.last_failed_scan.clone(),
     }
 }
 
@@ -147,7 +149,35 @@ fn apply_committed_index_status(
     if advance_last_scan_time {
         state.status.last_scan_time = Some(now_millis());
     }
-    let _ = write_meta(base_dir, &meta_from_status(state));
+    if let Err(error) = write_meta(base_dir, &meta_from_status(state)) {
+        log::warn!(
+            "[global-search] failed to persist status meta after committing the index: {}",
+            error
+        );
+    }
+}
+
+/// commit 窗口的落盘日志守卫（批次 75）。
+///
+/// 为什么需要它：commit 窗口此前**没有任何外部可见标记**。
+/// 页面侧 `global_search_get_status` 是秒级轮询，而 commit 窗口常常比轮询间隔还短，
+/// 于是「commit 阶段是否拖停渲染进程」在页面通道上永远抓不到 ——
+/// 批次 73 的 C-bad 档整整 73.7 s 采样，`sawCommitting` 始终为 false。
+/// 本守卫在窗口开始时打一条 INFO、结束时（无论成功、失败还是提前返回）再打一条，
+/// 日志落在 app-data/logs 下，**与 CDP 通道完全独立**，可以单独取证。
+struct CommitWindowLog {
+    started_ms: u64,
+    indexed_items: u64,
+}
+
+impl Drop for CommitWindowLog {
+    fn drop(&mut self) {
+        log::info!(
+            "[global-search] commit window end: duration_ms={} indexed_items={}",
+            now_millis().saturating_sub(self.started_ms),
+            self.indexed_items
+        );
+    }
 }
 
 pub fn global_search_init(app: tauri::AppHandle) -> Result<GlobalSearchStatus, String> {
@@ -575,6 +605,81 @@ fn decide_scan_route(
     decide_incremental_plan(&gate)
 }
 
+/// 扫描失败后的索引回退（口径 A）：优先沿用内存里的旧索引，其次打开盘上的旧索引，
+/// 最后尝试把最新的一份 `.index.backup.*` 搬回来。
+///
+/// 失败路径**不允许新建或删除索引目录**。原先这里调的是 `open_or_create_index`，
+/// 它在目录缺失时建空索引、schema 不匹配时删掉整个索引目录 —— 等于把
+/// 「用户手里还剩一份旧索引可搜」的最后机会也毁掉。搜索能力宁可退化成
+/// 「旧的、可能不完整的结果」，也不能退化成「什么都搜不到」。
+///
+/// 返回是否装上了一套可用的 reader。
+fn fallback_to_previous_index(
+    state: &mut GlobalSearchState,
+    base_dir: &Path,
+    index_path: &Path,
+) -> bool {
+    if state.reader.is_some() {
+        log::info!(
+            "[global-search] scan failed; keeping the index that is already loaded in memory"
+        );
+        return true;
+    }
+
+    match open_existing_index(index_path) {
+        Ok((index, reader, fields)) => {
+            log::info!(
+                "[global-search] scan failed; reopened the previous index at {}",
+                index_path.display()
+            );
+            state.index = Some(index);
+            state.reader = Some(reader);
+            state.fields = Some(fields);
+            return true;
+        }
+        Err(error) => {
+            log::warn!(
+                "[global-search] scan failed and the previous index cannot be opened: {}",
+                error
+            );
+        }
+    }
+
+    match restore_latest_index_backup(base_dir, index_path) {
+        Ok(Some(restored)) => match open_existing_index(index_path) {
+            Ok((index, reader, fields)) => {
+                log::info!(
+                    "[global-search] scan failed; restored index backup {} and reopened it",
+                    restored.display()
+                );
+                state.index = Some(index);
+                state.reader = Some(reader);
+                state.fields = Some(fields);
+                true
+            }
+            Err(error) => {
+                log::warn!(
+                    "[global-search] restored index backup {} but it cannot be opened: {}",
+                    restored.display(),
+                    error
+                );
+                false
+            }
+        },
+        Ok(None) => {
+            log::warn!("[global-search] scan failed and there is no previous index to fall back to");
+            false
+        }
+        Err(error) => {
+            log::warn!(
+                "[global-search] scan failed and restoring an index backup failed: {}",
+                error
+            );
+            false
+        }
+    }
+}
+
 /// 一轮扫描结束后的状态收尾。
 fn finalize_scan_state(
     base_dir: &Path,
@@ -612,6 +717,23 @@ fn finalize_scan_state(
     state.status.last_scan_duration_ms = Some(scan_duration_ms);
     state.status.last_scan_indexed_item_count = Some(progress_doc_count);
     state.status.last_scan_mode = Some(scan_mode);
+
+    // 失败现场单独存一份 —— 后面的成功轮次**不会**把它顶掉。
+    //
+    // 这一段是本批的核心：没有它，`last_scan_outcome` / `last_scan_error`
+    // 会被下一轮成功整体覆盖，失败这件事当场就查不到了
+    // （批次 82 交接文档 §五十九 第 10 节第 2 条记的缺陷）。
+    if scan_outcome == GlobalSearchScanOutcome::Failed {
+        state.status.last_failed_scan = Some(GlobalSearchScanFailure {
+            error: scan_error.clone(),
+            started_time: Some(scan_started_time),
+            finished_time: Some(scan_finished_time),
+            duration_ms: Some(scan_duration_ms),
+            mode: Some(scan_mode),
+            reason: Some(scan_reason.clone()),
+        });
+    }
+
     state.status.last_scan_error = match scan_outcome {
         GlobalSearchScanOutcome::Failed => scan_error,
         _ => None,
@@ -636,13 +758,8 @@ fn finalize_scan_state(
             state.status.last_incremental_failed = scan_mode == GlobalSearchScanMode::Incremental;
             state.status.incremental_ready = false;
 
-            if state.reader.is_none() {
-                if let Ok((index, reader, fields)) = open_or_create_index(index_path) {
-                    state.index = Some(index);
-                    state.reader = Some(reader);
-                    state.fields = Some(fields);
-                }
-            }
+            // 口径 A：失败时回退到旧索引，绝不新建或删除索引目录。
+            fallback_to_previous_index(&mut state, base_dir, index_path);
 
             let committed_doc_count = state
                 .reader
@@ -651,7 +768,12 @@ fn finalize_scan_state(
             state.status.indexed_item_count = committed_doc_count;
             state.status.index_size_bytes = calculate_dir_size(index_path);
             state.status.is_index_valid = committed_doc_count > 0;
-            let _ = write_meta(base_dir, &meta_from_status(&state));
+            if let Err(error) = write_meta(base_dir, &meta_from_status(&state)) {
+                log::warn!(
+                    "[global-search] failed to persist status meta after a failed scan: {}",
+                    error
+                );
+            }
         }
     }
 
@@ -851,6 +973,52 @@ fn should_skip_commit_after_failed_scan(
     valid_drive_count > 0 && indexed_drive_roots.is_empty() && errors.len() == valid_drive_count
 }
 
+#[cfg(debug_assertions)]
+pub(crate) const E2E_SCAN_ROOTS_ENV: &str = "SFM_E2E_SCAN_ROOTS";
+
+/// 解析 `SFM_E2E_SCAN_ROOTS` 的原始值：分号分隔，逐段去空白，丢掉空段。
+///
+/// 单独拆出来是为了能被单测直接打靶 —— 环境变量本身在并行测试里不可靠。
+pub(crate) fn parse_e2e_scan_roots(raw: &str) -> Option<Vec<String>> {
+    let roots: Vec<String> = raw
+        .split(';')
+        .map(str::trim)
+        .filter(|segment| !segment.is_empty())
+        .map(str::to_string)
+        .collect();
+    if roots.is_empty() {
+        None
+    } else {
+        Some(roots)
+    }
+}
+
+/// 仅调试构建：把本轮进程的扫描根**整体替换**成夹具路径，并强制走全量扫描。
+///
+/// 为什么需要它：隔离实例启动时前端会按用户设置触发一次「启动自动扫描」，
+/// 而隔离根是全新的，所以那一次必然是扫真实盘的全量扫描（实测 C:/ 903,102 篇
+/// + D:/ 307,180 篇 ≈ 121 万文档 / 540 秒）。它一直把
+/// `is_scan_in_progress` 占着，夹具扫描要么被 `return Ok(())` 吞掉，要么让
+/// 探针等 idle 等到超时（批次 79 实测 `idleWaitedMs≈900000`、后端零扫描行）。
+///
+/// 替换而不是「追加」：追加会让真实盘继续被扫。强制全量而不是交给
+/// `decide_scan_route`：启动扫描扫完夹具后，探针的第二枪会被判成增量，
+/// 而增量路径没有取证点，等于又白跑一轮。
+///
+/// release 构建里这个函数恒为 `None`，产品行为不变。
+pub(crate) fn e2e_scan_roots_override() -> Option<Vec<String>> {
+    #[cfg(debug_assertions)]
+    {
+        std::env::var(E2E_SCAN_ROOTS_ENV)
+            .ok()
+            .and_then(|raw| parse_e2e_scan_roots(&raw))
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        None
+    }
+}
+
 pub async fn global_search_start_scan(
     app: tauri::AppHandle,
     settings: GlobalSearchSettings,
@@ -891,9 +1059,22 @@ pub async fn global_search_start_scan(
         state.cancel_flag.clone()
     };
 
+    // 仅调试构建：真机取证把扫描根钉在夹具上。必须在 `existing_drive_roots`
+    // 之前替换 —— watcher、路由判定、commit 与日志全部只看这里算出来的集合。
+    let e2e_scan_roots = e2e_scan_roots_override();
+    let requested_drive_roots: Vec<String> = match &e2e_scan_roots {
+        Some(roots) => roots.clone(),
+        None => settings.drive_roots.clone(),
+    };
+    if let Some(roots) = &e2e_scan_roots {
+        log::info!(
+            "[global-search] e2e scan-root override in effect: requested drive roots replaced with {:?}",
+            roots
+        );
+    }
+
     // 只保留真实存在的盘根 —— watcher 与路由判定都基于它。
-    let existing_drive_roots: Vec<String> = settings
-        .drive_roots
+    let existing_drive_roots: Vec<String> = requested_drive_roots
         .iter()
         .filter(|root| {
             let path = Path::new(root.as_str());
@@ -945,32 +1126,41 @@ pub async fn global_search_start_scan(
         index_watcher::ensure_watcher(&valid_drive_roots, &app_owned_prefixes).unwrap_or(0);
     let watcher_snapshot = index_watcher::watcher_snapshot();
 
-    match decide_scan_route(&base_dir, &valid_drive_roots, &watcher_snapshot) {
-        IncrementalPlan::Incremental => {
-            let task_base_dir = base_dir.clone();
-            let task_index_path = index_path.clone();
-            let task_settings = settings.clone();
-            let task_reason = scan_reason.clone();
+    if e2e_scan_roots.is_some() {
+        // 取证轮次必须是全量：增量路径（`flush_pending_changes`）没有
+        // `staged_index_failure_detail` 取证点，跑出来的阴性不可用。
+        log::info!(
+            "[global-search] e2e scan-root override: forcing a full rescan of {:?}",
+            valid_drive_roots
+        );
+    } else {
+        match decide_scan_route(&base_dir, &valid_drive_roots, &watcher_snapshot) {
+            IncrementalPlan::Incremental => {
+                let task_base_dir = base_dir.clone();
+                let task_index_path = index_path.clone();
+                let task_settings = settings.clone();
+                let task_reason = scan_reason.clone();
 
-            tauri::async_runtime::spawn_blocking(move || {
-                run_incremental_pass(
-                    &task_base_dir,
-                    &task_index_path,
-                    &task_settings,
-                    scan_started_time,
-                    task_reason,
-                    watcher_generation,
-                    &app_owned_prefixes,
+                tauri::async_runtime::spawn_blocking(move || {
+                    run_incremental_pass(
+                        &task_base_dir,
+                        &task_index_path,
+                        &task_settings,
+                        scan_started_time,
+                        task_reason,
+                        watcher_generation,
+                        &app_owned_prefixes,
+                    );
+                });
+
+                return Ok(());
+            }
+            IncrementalPlan::FullRescan(blocker) => {
+                log::info!(
+                    "[global-search] falling back to a full rescan, blocker={:?}",
+                    blocker
                 );
-            });
-
-            return Ok(());
-        }
-        IncrementalPlan::FullRescan(blocker) => {
-            log::info!(
-                "[global-search] falling back to a full rescan, blocker={:?}",
-                blocker
-            );
+            }
         }
     }
 
@@ -979,6 +1169,8 @@ pub async fn global_search_start_scan(
         let result =
             (|| -> Result<(u64, Vec<String>, Index, IndexReader, GlobalSearchIndexFields, u64), String> {
                 let (index, fields) = create_fresh_index(&staging_path)?;
+                // FORK-MODIFICATION 2026-11-28（批次 82）：成功路径取证点 1/4。
+                log_staged_index_lifecycle("staging_created", &staging_path, "");
 
                 let mut writer = create_bulk_index_writer(&index)?;
 
@@ -1123,6 +1315,22 @@ pub async fn global_search_start_scan(
                     state.status.scan_phase = GlobalSearchScanPhase::Committing;
                 }
 
+                // FORK-MODIFICATION 2026-11-27（批次 75）：commit 窗口的落盘日志守卫。
+                //
+                // 目的：让「commit 阶段」在 **CDP 通道之外**可观测。
+                // 批次 73 的 C-bad 档整段 73.7 s 采样，`sawCommitting` 恒为 false
+                // —— 页面侧的 `global_search_get_status` 是秒级轮询，而 commit
+                // 窗口常常比轮询间隔还短 ⇒ 候选②（commit 阶段卡顿）在页面通道上
+                // 永远抓不到。这条守卫把窗口的起止和规模打进 app-data/logs，
+                // 与 CDP 完全独立，可以单独取证。
+                //
+                // 失败路径（commit 失败 / 校验失败 / 替换失败）同样会落一条：
+                // 守卫在闭包退出时被 drop，日志里能看到「窗口开了多久、在哪一步炸的」。
+                let commit_window_log = CommitWindowLog {
+                    started_ms: now_millis(),
+                    indexed_items: indexed_count.load(Ordering::Relaxed),
+                };
+
                 writer.commit().map_err(|error| error.to_string())?;
 
                 // 提交后显式合并，把 segment 数量压回上限。
@@ -1140,7 +1348,22 @@ pub async fn global_search_start_scan(
                 drop(index);
 
                 let final_count = indexed_count.load(Ordering::Relaxed);
+                // FORK-MODIFICATION 2026-11-28（批次 82）：成功路径取证点 2/4。
+                // 只有 `writer.commit()` 与显式合并都成功才会走到这一行 ——
+                // 真机日志里出现本行 ⇒ 提交确实落盘；只出现 1/4 而没有本行
+                // ⇒ 失败点被夹在 commit / 合并段之内。
+                log_staged_index_lifecycle(
+                    "committed",
+                    &staging_path,
+                    &format!("indexed_items={final_count}"),
+                );
                 validate_staged_index(&staging_path, final_count)?;
+                // FORK-MODIFICATION 2026-11-28（批次 82）：成功路径取证点 3/4。
+                log_staged_index_lifecycle(
+                    "validated",
+                    &staging_path,
+                    &format!("doc_count={final_count}"),
+                );
 
                 // FORK-MODIFICATION 2026-11-08：提交段的磁盘 IO 必须在状态锁**之外**。
                 //
@@ -1166,6 +1389,13 @@ pub async fn global_search_start_scan(
                 }
 
                 replace_index_dir(&staging_path, &index_path)?;
+                // FORK-MODIFICATION 2026-11-28（批次 82）：成功路径取证点 4/4。
+                // staging 已被搬成正式索引目录 ⇒ 这里统计的是**激活后**的现场。
+                log_staged_index_lifecycle(
+                    "activated",
+                    &index_path,
+                    &format!("staging_moved_from={}", staging_path.display()),
+                );
                 let (live_index, live_reader, live_fields) = open_or_create_index(&index_path)?;
 
                 // watcher 在全量扫描**之前**就建好了，扫描期间发生的变化都
@@ -1200,6 +1430,35 @@ pub async fn global_search_start_scan(
                     index_size,
                 ))
             })();
+
+        // FORK-MODIFICATION 2026-11-28（批次 75）：失败现场取证必须发生在**清场之前**。
+        //
+        // 批次 74 的 `describe_staged_index_failure` 只包在 `validate_staged_index` 里，
+        // 而 W-20 的真实失败点在 `writer.commit()` / `wait_merging_threads()` ——
+        // 压根不经过 validate ⇒ 段文件清单从来没被输出过；现场又被随后的
+        // `remove_dir_force` 抹掉 ⇒ 批次 73 只能看到 tantivy 的原始报错，无法定性。
+        //
+        // 这里把整个闭包的失败都接住：commit / merge / validate / 替换索引 任一环节
+        // 失败，都会在清场前把 staging 目录的盘上事实（文件+字节数、managed.json、
+        // meta.json）拼进错误串，并落一条 app 日志（status.json 的 last_scan_error
+        // 可能被上层截断，日志是第二份保险）。
+        let result = match result {
+            Ok(value) => Ok(value),
+            Err(error) => {
+                // FORK-MODIFICATION 2026-11-28（批次 79）：取证**无条件**发生。
+                //
+                // 批次 75 在这里用 `cleanup_staging_path.exists()` 当守卫：
+                // staging 目录一旦整体消失，就直接回原始错误，既不拼现场、
+                // 也不落任何日志行 —— 取证仪器自己先闭了眼，真机两轮
+                // 因此只能得到 `NO CAPTURE FOUND`（批次 75 的两轮报告）。
+                //
+                // 现在无条件走 `describe_staged_index_failure`：它对
+                // 「目录读不到」本来就备了 `staging_dir_vanished` +
+                // `parent_entries` 分支，正好能区分「目录级删除」
+                // 与「组件级删除」两类现场。
+                Err(staged_index_failure_detail(&cleanup_staging_path, &error))
+            }
+        };
 
         if result.is_err() && cleanup_staging_path.exists() {
             let _ = remove_dir_force(&cleanup_staging_path);
@@ -1393,12 +1652,85 @@ fn global_search_index_paths_blocking(
     Ok(indexed_count)
 }
 
+/// 批次 82：成功路径的生命周期取证。
+///
+/// 为什么需要它：`commit window end:` 只覆盖「commit 开始到守卫 drop」这一段，
+/// 回答不了「staging 目录何时建出来、提交后落了多少段文件、校验通过是多少文档、
+/// 目录何时被激活成正式索引」。W-20 要定性，必须有一份**成功基线**做对照：
+/// 真机诱导失败时，日志里缺哪几个 stage，才知道失败停在 commit 之前、之中还是之后。
+///
+/// 判据中性：只读目录元数据并打 INFO，**不参与**任何成功/失败判定；
+/// 统计不出来就退化成 `unreadable(kind)`，绝不让取证本身导致扫描失败。
+fn describe_sidecar_dir(path: &Path) -> String {
+    match std::fs::read_dir(path) {
+        Ok(entries) => {
+            let mut files: u64 = 0;
+            let mut bytes: u64 = 0;
+            for entry in entries.flatten() {
+                if let Ok(metadata) = entry.metadata() {
+                    if metadata.is_file() {
+                        files += 1;
+                        bytes = bytes.saturating_add(metadata.len());
+                    }
+                }
+            }
+            format!("files={files} bytes={bytes}")
+        }
+        Err(error) => format!("unreadable({:?})", error.kind()),
+    }
+}
+
+fn log_staged_index_lifecycle(stage: &str, path: &Path, detail: &str) {
+    log::info!(
+        "[global-search] staged index lifecycle: stage={} path={} {} {}",
+        stage,
+        path.display(),
+        describe_sidecar_dir(path),
+        detail
+    );
+}
+
+/// 批次 79：失败现场取证必须**无条件**发生。
+///
+/// 批次 75 的旧语义用 `cleanup_staging_path.exists()` 当守卫：
+/// staging 目录一旦整体消失（目录级删除，例如 `cleanup_orphan_index_dirs`
+/// 的孤儿清理竞态把运行中扫描的 staging 目录删了），就直接回原始错误，
+/// 既不拼现场、也不落任何日志行 —— 取证仪器自己先闭了眼，
+/// 真机两轮因此只能得到 `NO CAPTURE FOUND`。
+///
+/// `describe_staged_index_failure` 本来就为这类现场备好了
+/// `staging_dir_vanished` + `parent_entries` 分支；去掉守卫让它无条件跑到。
+fn staged_index_failure_detail(staging_path: &Path, raw_error: &str) -> String {
+    let detail = describe_staged_index_failure(staging_path, raw_error);
+    log::error!("[global-search] staged index failure detail: {detail}");
+    detail
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use once_cell::sync::Lazy;
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, Mutex as StdMutex};
+
+    #[test]
+    fn parse_e2e_scan_roots_keeps_real_roots_and_drops_empty_segments() {
+        // 好样本：分号分隔 + 前后空白 + 空段，结果必须只剩两个真实路径。
+        assert_eq!(
+            parse_e2e_scan_roots("C:\\fixture\\one;;  C:\\fixture\\two ;"),
+            Some(vec![
+                "C:\\fixture\\one".to_string(),
+                "C:\\fixture\\two".to_string(),
+            ])
+        );
+
+        // 坏样本：空串 / 只有分隔符与空白。必须回 None。
+        // 若这里返回 `Some(vec![])`，`valid_drive_roots` 会为空并报
+        // "No valid drives found to scan"，取证轮次会以「装置没跑起来」告终
+        // 而不是静默扫真实盘 —— 但那已经是另一种失败，不能靠它兜底。
+        assert_eq!(parse_e2e_scan_roots(""), None);
+        assert_eq!(parse_e2e_scan_roots("  ;  ; "), None);
+    }
     use tempfile::TempDir;
 
     static GLOBAL_SEARCH_TEST_LOCK: Lazy<StdMutex<()>> = Lazy::new(|| StdMutex::new(()));
@@ -1425,6 +1757,7 @@ mod tests {
                 last_scan_duration_ms: None,
                 last_scan_indexed_item_count: None,
                 last_scan_error: None,
+                last_failed_scan: None,
                 last_scan_mode: None,
                 incremental_ready: false,
                 incremental_watcher_generation: 0,
@@ -1672,5 +2005,471 @@ mod tests {
         assert_eq!(stats.applied_operations, 1);
         assert_eq!(stats.skipped_operations, 1);
         assert!(path_is_indexed(&reader, &fields, &file_path));
+    }
+
+    /// 给「失败回退」测试造一份真实的旧索引。
+    fn seed_previous_index(index_path: &Path, doc_count: usize) {
+        let (index, _reader, fields) = open_or_create_index(index_path).unwrap();
+        let mut writer = create_bulk_index_writer(&index).unwrap();
+        for doc_index in 0..doc_count {
+            write_test_doc(&writer, &fields, &format!("C:/seed/doc-{doc_index}.txt"));
+        }
+        writer.commit().unwrap();
+    }
+
+    /// 把全局状态摆成「一轮扫描进行中、内存里没有任何索引」。
+    fn prepare_state_for_failed_scan() {
+        let mut state = GLOBAL_SEARCH_STATE.write().unwrap();
+        state.index = None;
+        state.reader = None;
+        state.fields = None;
+        state.status.is_scan_in_progress = true;
+        state.status.is_committing = false;
+        state.status.is_parallel_scan = false;
+        state.status.scan_phase = GlobalSearchScanPhase::Scanning;
+        state.status.scan_indexed_item_count = 0;
+        state.status.last_scan_error = None;
+        state.cancel_flag.store(false, Ordering::SeqCst);
+    }
+
+    /// 测试末把全局索引句柄放掉，别把临时目录的文件句柄带进下一条测试。
+    fn release_global_search_state() {
+        let mut state = GLOBAL_SEARCH_STATE.write().unwrap();
+        state.index = None;
+        state.reader = None;
+        state.fields = None;
+        state.status.is_scan_in_progress = false;
+        state.status.is_committing = false;
+        state.status.scan_phase = GlobalSearchScanPhase::Idle;
+        state.cancel_flag.store(false, Ordering::SeqCst);
+    }
+
+    fn finalize_failed_scan(base_dir: &Path, index_path: &Path, message: &str) {
+        finalize_scan_state(
+            base_dir,
+            index_path,
+            0,
+            GlobalSearchScanReason::Manual,
+            GlobalSearchScanMode::Full,
+            0,
+            Err(message.to_string()),
+            false,
+        );
+    }
+
+    #[test]
+    fn failed_full_scan_reopens_the_previous_index_still_on_disk() {
+        let _lock_guard = GLOBAL_SEARCH_TEST_LOCK.lock().unwrap();
+        let temp = TempDir::new().unwrap();
+        let base_dir = temp.path();
+        let index_path = index_dir(base_dir);
+        seed_previous_index(&index_path, 3);
+
+        prepare_state_for_failed_scan();
+        finalize_failed_scan(base_dir, &index_path, "staged index validation failed");
+
+        {
+            let state = GLOBAL_SEARCH_STATE.read().unwrap();
+            assert!(
+                state.reader.is_some(),
+                "a failed scan must keep the previous index readable"
+            );
+            assert!(state.fields.is_some());
+            assert_eq!(state.status.indexed_item_count, 3);
+            assert!(state.status.is_index_valid);
+            assert!(!state.status.is_scan_in_progress);
+            assert!(!state.status.is_committing);
+            assert!(matches!(
+                state.status.last_scan_outcome,
+                Some(GlobalSearchScanOutcome::Failed)
+            ));
+            assert_eq!(
+                state.status.last_scan_error.as_deref(),
+                Some("staged index validation failed")
+            );
+        }
+
+        let meta = read_meta(base_dir).expect("failed scan must still write status meta");
+        assert_eq!(meta.indexed_item_count, 3);
+
+        release_global_search_state();
+    }
+
+    #[test]
+    fn failed_full_scan_restores_the_previous_index_from_a_backup() {
+        let _lock_guard = GLOBAL_SEARCH_TEST_LOCK.lock().unwrap();
+        let temp = TempDir::new().unwrap();
+        let base_dir = temp.path();
+        let index_path = index_dir(base_dir);
+        // 模拟 `replace_index_dir` 已经把旧目录改名成备份、但激活新索引失败：
+        // 此刻 `index` 目录完全不存在，唯一还能救的是备份。
+        let backup_path = base_dir
+            .join("global-search")
+            .join(".index.backup.1700000000000.4242");
+        seed_previous_index(&backup_path, 2);
+        assert!(!index_path.exists());
+
+        prepare_state_for_failed_scan();
+        finalize_failed_scan(base_dir, &index_path, "failed to activate the staged index");
+
+        {
+            let state = GLOBAL_SEARCH_STATE.read().unwrap();
+            assert!(
+                state.reader.is_some(),
+                "the backup must be moved back and reopened"
+            );
+            assert_eq!(state.status.indexed_item_count, 2);
+            assert!(state.status.is_index_valid);
+        }
+        assert!(
+            index_path.exists(),
+            "the backup must be renamed back into place"
+        );
+        assert!(
+            !backup_path.exists(),
+            "the restored backup must not be left behind"
+        );
+
+        release_global_search_state();
+    }
+
+    #[test]
+    fn failed_full_scan_without_any_previous_index_creates_nothing() {
+        let _lock_guard = GLOBAL_SEARCH_TEST_LOCK.lock().unwrap();
+        let temp = TempDir::new().unwrap();
+        let base_dir = temp.path();
+        let index_path = index_dir(base_dir);
+
+        prepare_state_for_failed_scan();
+        finalize_failed_scan(base_dir, &index_path, "no index was ever built");
+
+        {
+            let state = GLOBAL_SEARCH_STATE.read().unwrap();
+            assert!(state.reader.is_none());
+            assert_eq!(state.status.indexed_item_count, 0);
+            assert!(!state.status.is_index_valid);
+        }
+        assert!(
+            !index_path.exists(),
+            "the fallback path must never create an empty index directory"
+        );
+        let meta = read_meta(base_dir).expect("failed scan must still write status meta");
+        assert_eq!(meta.indexed_item_count, 0);
+        assert!(meta.last_scan_error.is_some());
+
+        release_global_search_state();
+    }
+
+    #[test]
+    fn failed_full_scan_leaves_a_schema_mismatched_index_alone() {
+        let _lock_guard = GLOBAL_SEARCH_TEST_LOCK.lock().unwrap();
+        let temp = TempDir::new().unwrap();
+        let base_dir = temp.path();
+        let index_path = index_dir(base_dir);
+        std::fs::create_dir_all(&index_path).unwrap();
+        // 用一份字段对不上的 schema 造「旧版本索引」，这正是升级后最常见、
+        // 也最容易被 `open_or_create_index` 整目录删掉的现场。
+        let mut legacy_builder = tantivy::schema::Schema::builder();
+        legacy_builder
+            .add_text_field("legacy_path", tantivy::schema::TEXT | tantivy::schema::STORED);
+        let mismatched_schema = legacy_builder.build();
+        tantivy::Index::create_in_dir(&index_path, mismatched_schema).unwrap();
+        let size_before = calculate_dir_size(&index_path);
+        assert!(size_before > 0);
+
+        prepare_state_for_failed_scan();
+        finalize_failed_scan(base_dir, &index_path, "the index schema did not match");
+
+        {
+            let state = GLOBAL_SEARCH_STATE.read().unwrap();
+            assert!(
+                state.reader.is_none(),
+                "a schema-mismatched index must not be reported as usable"
+            );
+            assert_eq!(state.status.indexed_item_count, 0);
+            assert!(!state.status.is_index_valid);
+        }
+        assert!(
+            index_path.exists(),
+            "a failed scan must never delete a schema-mismatched index directory"
+        );
+        assert!(
+            index_path.join("meta.json").exists(),
+            "a failed scan must leave the pre-existing index meta.json in place"
+        );
+        assert_eq!(
+            calculate_dir_size(&index_path),
+            size_before,
+            "a failed scan must not rebuild the index directory from scratch"
+        );
+
+        release_global_search_state();
+    }
+
+    /// 批次 79 · 好样本：staging 目录**健在**时，取证必须给出文件级现场。
+    ///
+    /// 这是判别器的另一半：坏样本证明「目录消失也要落场」，
+    /// 好样本证明「现场还在的时候别把它弄丢」。
+    #[test]
+    fn staged_index_failure_detail_reports_files_when_staging_dir_survives() {
+        let temp = TempDir::new().unwrap();
+        let base_dir = temp.path();
+        let staging_path = base_dir.join(".index.staging.1700000000000.4242");
+        std::fs::create_dir_all(&staging_path).unwrap();
+        std::fs::write(staging_path.join("meta.json"), b"{}").unwrap();
+        std::fs::write(staging_path.join(".managed.json"), b"[]").unwrap();
+        std::fs::write(staging_path.join("0.fieldnorm"), b"xx").unwrap();
+
+        let detail = staged_index_failure_detail(&staging_path, "Failed to open file for read");
+
+        assert!(
+            detail.contains("segment_files="),
+            "a surviving staging dir must report its segment components, got: {detail}"
+        );
+        assert!(
+            detail.contains("staging_files="),
+            "a surviving staging dir must report every file with its size, got: {detail}"
+        );
+        assert!(
+            detail.contains("managed.json="),
+            "the managed directory manifest must be captured, got: {detail}"
+        );
+        assert!(
+            detail.contains("meta.json="),
+            "the index meta must be captured, got: {detail}"
+        );
+        assert!(
+            detail.contains("0.fieldnorm:2"),
+            "the segment component must show up with its byte size, got: {detail}"
+        );
+        assert!(
+            !detail.contains("staging_dir_vanished"),
+            "a surviving staging dir must not be reported as vanished, got: {detail}"
+        );
+        assert!(
+            detail.contains("Failed to open file for read"),
+            "the original error must be preserved, got: {detail}"
+        );
+    }
+
+    /// 批次 79 · 坏样本：staging 目录**整体消失**时，取证必须照样落场。
+    ///
+    /// 旧语义（批次 75）用 `exists()` 当守卫，目录一消失就回原始错误、
+    /// 一行日志都不落 —— 真机两轮 `NO CAPTURE FOUND` 就是这么来的。
+    /// 这条断言锁住「目录级删除」这一类现场的判别标记。
+    #[test]
+    fn staged_index_failure_detail_reports_vanished_staging_dir() {
+        let temp = TempDir::new().unwrap();
+        let base_dir = temp.path();
+        let staging_path = base_dir.join(".index.staging.1700000000000.4242");
+
+        // 父目录里留一个兄弟 staging 目录，用来验证 `parent_entries`
+        // 真的抓到了现场（它同时也是「多轮扫描并发」的旁证）。
+        std::fs::create_dir_all(&staging_path).unwrap();
+        std::fs::create_dir_all(base_dir.join(".index.staging.1699999999999.1111")).unwrap();
+        std::fs::remove_dir_all(&staging_path).unwrap();
+        assert!(!staging_path.exists());
+
+        let detail = staged_index_failure_detail(&staging_path, "Failed to open file for read");
+
+        assert!(
+            detail.contains("staging_dir_vanished"),
+            "a vanished staging dir must be reported as vanished, got: {detail}"
+        );
+        assert!(
+            detail.contains("parent_entries="),
+            "the parent listing is the discriminator for directory-level deletion, got: {detail}"
+        );
+        assert!(
+            detail.contains(".index.staging.1699999999999.1111/"),
+            "the sibling staging dir must show up in parent_entries, got: {detail}"
+        );
+        assert!(
+            detail.contains("Failed to open file for read"),
+            "the original error must be preserved, got: {detail}"
+        );
+    }
+
+    /// 批次 88 · 造一份合法的状态 meta。
+    fn sample_meta() -> GlobalSearchMeta {
+        GlobalSearchMeta {
+            last_scan_time: Some(42),
+            indexed_item_count: 7,
+            schema_version: SCHEMA_VERSION,
+            last_scan_outcome: Some(GlobalSearchScanOutcome::Completed),
+            last_scan_reason: Some(GlobalSearchScanReason::Manual),
+            last_scan_started_time: Some(1),
+            last_scan_finished_time: Some(2),
+            last_scan_duration_ms: Some(1),
+            last_scan_indexed_item_count: Some(7),
+            last_scan_error: None,
+            indexed_drive_roots: vec!["C:/".to_string()],
+            last_scan_mode: Some(GlobalSearchScanMode::Full),
+            incremental_ready: true,
+            incremental_watcher_generation: 3,
+            last_incremental_failed: false,
+            last_failed_scan: None,
+        }
+    }
+
+    /// 批次 88 · 核心判别用例：失败现场要能跨轮保留。
+    ///
+    /// 旧实现只有 `last_scan_outcome` / `last_scan_error` 这两个「上一轮」字段，
+    /// 成功一轮就整体覆盖 ⇒ 失败证据当场消失
+    /// （批次 82 交接文档 §五十九 第 10 节第 2 条）。
+    ///
+    /// 本用例的正反两面：
+    ///  * 失败轮 ⇒ `last_failed_scan` 有值，且落盘到 status.json；
+    ///  * 随后的**成功**轮 ⇒ `last_failed_scan` **仍在**，
+    ///    而 `last_scan_outcome` 变成 Completed（两个字段语义不同，不能混）。
+    #[test]
+    fn a_failed_scan_keeps_its_evidence_after_the_next_successful_scan() {
+        let _lock_guard = GLOBAL_SEARCH_TEST_LOCK.lock().unwrap();
+        let temp = TempDir::new().unwrap();
+        let base_dir = temp.path();
+        let index_path = index_dir(base_dir);
+        seed_previous_index(&index_path, 2);
+
+        prepare_state_for_failed_scan();
+        finalize_failed_scan(base_dir, &index_path, "staged index validation failed");
+
+        {
+            let state = GLOBAL_SEARCH_STATE.read().unwrap();
+            let failure = state
+                .status
+                .last_failed_scan
+                .as_ref()
+                .expect("a failed scan must record its failure evidence");
+            assert_eq!(
+                failure.error.as_deref(),
+                Some("staged index validation failed")
+            );
+            assert_eq!(failure.mode, Some(GlobalSearchScanMode::Full));
+            assert_eq!(failure.reason, Some(GlobalSearchScanReason::Manual));
+            assert!(failure.started_time.is_some());
+            assert!(failure.finished_time.is_some());
+            assert!(failure.duration_ms.is_some());
+        }
+
+        let failed_meta = read_meta(base_dir).expect("a failed scan must still write status meta");
+        assert_eq!(
+            failed_meta
+                .last_failed_scan
+                .as_ref()
+                .and_then(|failure| failure.error.as_deref()),
+            Some("staged index validation failed"),
+            "the persisted meta must carry the failure evidence"
+        );
+
+        // 下一轮**成功**扫描：失败现场必须还在，只是「上一轮结果」更新成了 Completed。
+        let (index, reader, fields) = open_or_create_index(&index_path).unwrap();
+        prepare_state_for_failed_scan();
+        finalize_scan_state(
+            base_dir,
+            &index_path,
+            0,
+            GlobalSearchScanReason::Manual,
+            GlobalSearchScanMode::Full,
+            0,
+            Ok(CommittedIndexUpdate {
+                doc_count: 2,
+                index_size_bytes: 0,
+                index,
+                reader,
+                fields,
+                indexed_drive_roots: None,
+            }),
+            false,
+        );
+
+        let success_meta = read_meta(base_dir).expect("a successful scan must still write status meta");
+        assert_eq!(
+            success_meta.last_scan_outcome,
+            Some(GlobalSearchScanOutcome::Completed),
+            "the last-round outcome must still be updated by a successful scan"
+        );
+        assert_eq!(
+            success_meta
+                .last_failed_scan
+                .as_ref()
+                .and_then(|failure| failure.error.as_deref()),
+            Some("staged index validation failed"),
+            "a successful scan must not erase the previous failure evidence"
+        );
+
+        release_global_search_state();
+    }
+
+    /// 批次 88 · 写盘前自检：不合法的内容不许落盘，旧文件逐字节不变。
+    ///
+    /// 判别点是「旧文件**逐字节**不变」——
+    /// 只断言「读回来还是旧的」不够，写坏了再读回来也是坏的。
+    #[test]
+    fn write_meta_refuses_an_invalid_meta_and_keeps_the_previous_file_intact() {
+        let temp = TempDir::new().unwrap();
+        let base_dir = temp.path();
+        let status_path = base_dir.join("global-search").join("status.json");
+
+        let meta = sample_meta();
+        write_meta(base_dir, &meta).expect("a valid meta must be writable");
+
+        let before = std::fs::read(&status_path).expect("the status file must exist");
+
+        let mut invalid = meta.clone();
+        invalid.schema_version = SCHEMA_VERSION + 1;
+        let error = write_meta(base_dir, &invalid)
+            .expect_err("a meta with a foreign schema version must be refused");
+        assert!(
+            error.contains("schema_version"),
+            "the refusal must say what was wrong, got: {error}"
+        );
+
+        let after = std::fs::read(&status_path).expect("the status file must still exist");
+        assert_eq!(
+            before, after,
+            "a refused write must leave the previous status file byte-for-byte intact"
+        );
+
+        let read_back = read_meta(base_dir).expect("the previous meta must still be readable");
+        assert_eq!(read_back.schema_version, SCHEMA_VERSION);
+    }
+
+    /// 批次 88 · 好样本：合法内容能反复替换，盘上的文件始终完整可解析。
+    #[test]
+    fn write_meta_replaces_the_status_file_and_leaves_no_temporary_behind() {
+        let temp = TempDir::new().unwrap();
+        let base_dir = temp.path();
+
+        let mut meta = sample_meta();
+        write_meta(base_dir, &meta).expect("the first write must succeed");
+
+        meta.indexed_item_count = 99;
+        meta.last_failed_scan = Some(GlobalSearchScanFailure {
+            error: Some("boom".to_string()),
+            started_time: Some(1),
+            finished_time: Some(2),
+            duration_ms: Some(1),
+            mode: Some(GlobalSearchScanMode::Full),
+            reason: Some(GlobalSearchScanReason::Manual),
+        });
+        write_meta(base_dir, &meta).expect("the second write must succeed");
+
+        let read_back = read_meta(base_dir).expect("the replaced meta must be readable");
+        assert_eq!(read_back.indexed_item_count, 99);
+        assert_eq!(
+            read_back
+                .last_failed_scan
+                .as_ref()
+                .and_then(|failure| failure.error.clone()),
+            Some("boom".to_string()),
+            "the failure evidence must survive the replacement"
+        );
+        assert!(
+            !base_dir
+                .join("global-search")
+                .join("status.json.tmp")
+                .exists(),
+            "a successful replace must not leave a temporary file behind"
+        );
     }
 }

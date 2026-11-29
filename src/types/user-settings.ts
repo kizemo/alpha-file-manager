@@ -193,6 +193,16 @@ export type ChangelogSettings = {
   lastSeenVersion: string;
 };
 
+// 上游 #578（a7e7d05a）新增：可选默认终端。
+export type DefaultTerminalMode = 'system' | 'detected' | 'custom';
+
+export type DefaultTerminalSettings = {
+  mode: DefaultTerminalMode;
+  terminalId: string;
+  customCommand: string;
+  customArgs: string;
+};
+
 export type PerformanceSettings = {
   prelaunchQuickViewWindow: boolean;
   prelaunchPrintViewWindow: boolean;
@@ -254,6 +264,7 @@ export type UserSettings = {
   performance: PerformanceSettings;
   appUpdates: AppUpdatesSettings;
   changelog: ChangelogSettings;
+  terminal: DefaultTerminalSettings;
 };
 
 export type UserSettingsGlobalSearch = {
@@ -459,7 +470,21 @@ export type UserSettingsNavigatorInfoPanel = {
   showFullSizeImagePreview: boolean;
   muteVideoPreviewByDefault: boolean;
   autoplayVideoPreview: boolean;
+  // FORK-MODIFICATION 2026-11-29: 移植上游 #652 —— 哪些类型自动加载预览、
+  // 大文件阈值多少。
+  autoPreviewFileTypes: InfoPanelAutoPreviewFileTypes;
+  autoPreviewMaxSizeMb: number;
 };
+
+/**
+ * 信息面板能预览的文件类型。
+ *
+ * 与 `QuickViewFileType`（`src/stores/runtime/quick-view.ts`）一致：
+ * 快速查看判定为 `unsupported` 的类型不参与自动预览开关。
+ */
+export type InfoPanelPreviewFileType = 'image' | 'video' | 'audio' | 'pdf' | 'text';
+
+export type InfoPanelAutoPreviewFileTypes = Record<InfoPanelPreviewFileType, boolean>;
 
 export type NavigatorLayout = {
   type: {
