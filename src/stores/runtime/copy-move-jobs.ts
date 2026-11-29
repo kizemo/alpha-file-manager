@@ -10,7 +10,14 @@ import { toast, ToastStatic } from '@/components/ui/toaster';
 import { i18n } from '@/localization';
 import uniqueId from '@/utils/unique-id';
 import { sourceDisplayNameFromPaths } from '@/utils/source-display-name';
-import type { ConflictResolution, FileOperationResult, PathResolutionEntry } from '@/stores/runtime/clipboard';
+import { getParentDirectory } from '@/utils/normalize-path';
+import { showOperationToast, type OperationToastPaths, type UndoAction } from '@/utils/operation-toast';
+import type {
+  ConflictResolution,
+  FileOperationResult,
+  MovedPathPair,
+  PathResolutionEntry,
+} from '@/stores/runtime/clipboard';
 import { useStatusCenterStore } from './status-center';
 
 interface CopyMoveJobProgressPayload {
@@ -46,6 +53,13 @@ function localizeCopyMoveProgressDetail(detail: string): string {
 export interface StartCopyMoveJobOptions {
   label: string;
   displayPath: string;
+  /**
+   * FORK-MODIFICATION 2026-11-29（移植上游 f5834c2b）：算出这次移动的撤销动作。
+   *
+   * 只有**移动**用得上；复制没有撤销。调用方（`file-operation-undo.ts`）拿实际
+   * 搬走的路径对来判断能不能回移 —— 移动过程中被改过名的不给撤销。
+   */
+  getUndo?: (movedPaths: MovedPathPair[]) => UndoAction | null;
 }
 
 function finishedPayloadToResult(payload: CopyMoveJobFinishedPayload): FileOperationResult {
@@ -61,9 +75,31 @@ function finishedPayloadToResult(payload: CopyMoveJobFinishedPayload): FileOpera
   };
 }
 
+/**
+ * 通知里显示哪些路径。
+ *
+ * FORK-MODIFICATION 2026-11-29（移植上游 f5834c2b）：只搬了一个条目时显示它的
+ * **新全路径**；搬了多个时显示目标**目录**。
+ */
+export function getMovedPathsForToast(movedPaths: MovedPathPair[]): OperationToastPaths | undefined {
+  if (movedPaths.length === 0) {
+    return undefined;
+  }
+
+  const [firstMovedPath] = movedPaths;
+
+  return {
+    sources: movedPaths.map(movedPath => movedPath.from),
+    destination: movedPaths.length === 1
+      ? firstMovedPath.to
+      : getParentDirectory(firstMovedPath.to),
+  };
+}
+
 function toastCopyMoveSuccess(
   payload: CopyMoveJobFinishedPayload,
   operationType: 'copy' | 'move' | undefined,
+  getUndo: StartCopyMoveJobOptions['getUndo'],
 ) {
   const copied = payload.copiedCount ?? 0;
   const skipped = payload.skippedCount ?? 0;
@@ -89,14 +125,12 @@ function toastCopyMoveSuccess(
       ? i18n.global.t('notifications.skippedCount', { n: skipped }, skipped)
       : '';
 
-  toast.custom(markRaw(ToastStatic), {
-    componentProps: {
-      data: {
-        title,
-        description,
-      },
-    },
+  showOperationToast({
+    title,
+    description,
+    paths: isMove ? getMovedPathsForToast(payload.movedPaths ?? []) : undefined,
     duration: 2500,
+    undo: isMove ? getUndo?.(payload.movedPaths ?? []) : null,
   });
 }
 
@@ -104,7 +138,10 @@ export const useCopyMoveJobsStore = defineStore('copy-move-jobs', () => {
   const eventUnlisteners = shallowRef<UnlistenFn[]>([]);
   const completionHandlers = new Map<
     string,
-    { resolve: (result: FileOperationResult) => void }
+    {
+      resolve: (result: FileOperationResult) => void;
+      getUndo: StartCopyMoveJobOptions['getUndo'];
+    }
   >();
 
   async function ensureEventListeners() {
@@ -167,7 +204,7 @@ export const useCopyMoveJobsStore = defineStore('copy-move-jobs', () => {
             = existingOp?.type === 'copy' || existingOp?.type === 'move'
               ? existingOp.type
               : undefined;
-          toastCopyMoveSuccess(payload, copyMoveKind);
+          toastCopyMoveSuccess(payload, copyMoveKind, handlers.getUndo);
           handlers.resolve(finishedPayloadToResult(payload));
         }
         else {
@@ -210,7 +247,10 @@ export const useCopyMoveJobsStore = defineStore('copy-move-jobs', () => {
     const jobId = uniqueId();
 
     return new Promise((resolve, reject) => {
-      completionHandlers.set(jobId, { resolve });
+      completionHandlers.set(jobId, {
+        resolve,
+        getUndo: options.getUndo,
+      });
       statusCenterStore.addOperation({
         id: jobId,
         type: kind,

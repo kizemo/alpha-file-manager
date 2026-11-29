@@ -502,8 +502,12 @@ pub fn run() {
             dir_size::get_dir_size_progress,
             dir_size::get_active_calculations,
             dir_size::invalidate_dir_size_cache,
+            // FORK-MODIFICATION（批次 87，上游 #580）：目录改名后把目录大小缓存重映射到新路径。
+            dir_size::remap_dir_size_cache,
             dir_size::clear_dir_size_cache,
             dir_size::cancel_dir_size,
+            dir_size::pin_dir_sizes,
+            dir_size::unpin_dir_sizes,
             file_operations::check_conflicts,
             file_operations::copy_items,
             file_operations::ensure_directory,
@@ -525,6 +529,8 @@ pub fn run() {
             // 规模现在由删除作业自己的扫描阶段产出（同一趟遍历，不重复扫）。
             delete_job::start_delete_job,
             delete_job::cancel_delete_job,
+            // FORK-MODIFICATION 2026-11-29（移植上游 f5834c2b）：把回收站里的条目放回原处。
+            delete_job::restore_trashed_items,
             // FORK-MODIFICATION 2026-10-24：解除文件锁定 / 彻底删除。
             file_lock_commands::diagnose_file_locks,
             file_lock_commands::unlock_file,
@@ -574,6 +580,8 @@ pub fn run() {
             terminal::get_available_terminals,
             terminal::get_terminal_icons,
             terminal::open_terminal,
+            terminal::open_custom_terminal,
+            terminal::validate_custom_terminal_program,
             dir_watcher::watch_directory,
             dir_watcher::unwatch_directory,
             dir_watcher::get_watched_directories,
@@ -777,6 +785,14 @@ fn setup_handler(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>>
         });
     }
     startup_storage_bootstrap::migrate_legacy_user_storage_filenames(app.handle());
+    // FORK-MODIFICATION 2026-11-29（批次 90，上游 #660）：在**前端读到存储档之前**
+    // 恢复损坏的设置/工作区。必须排在 `start_preload` 之前 —— 晚了 store plugin
+    // 已经把坏档换成默认值，用户就再也回不去了。
+    startup_storage_bootstrap::recover_user_storage_files(
+        app.handle(),
+        app.state::<startup_storage_bootstrap::StartupStorageBootstrapState>()
+            .inner(),
+    );
     // FORK-MODIFICATION 2026-10-20：移植上游 8908e214。
     //
     // 迁移会改写用户**真实**的默认文件管理器注册表集成 —— 那个东西住在

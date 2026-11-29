@@ -6,7 +6,9 @@ import {
   nextTick, ref, watch, type ComponentPublicInstance, type Ref,
 } from 'vue';
 import type { DirEntry } from '@/types/dir-entry';
-import normalizePath from '@/utils/normalize-path';
+// FORK-MODIFICATION 2026-11-29（移植上游 19f83a92）：路径比对要**按卷的大小写敏感性**，
+// 否则只改大小写的改名之后，刷新完就再也找不到那个条目了。
+import { arePathsEquivalent } from '@/utils/file-operation-paths';
 
 type PendingFocusRequest
   = | {
@@ -86,14 +88,13 @@ export function useFileBrowserFocus(options: {
       return;
     }
 
-    if (normalizePath(options.currentPath.value) !== normalizePath(request.targetPath)) {
+    if (!arePathsEquivalent(options.currentPath.value, request.targetPath)) {
       return;
     }
 
     if (request.type === 'path') {
-      const normalizedWanted = normalizePath(request.path);
       const targetEntry = options.entries.value.find(
-        entry => normalizePath(entry.path) === normalizedWanted,
+        entry => arePathsEquivalent(entry.path, request.path),
       );
 
       if (!targetEntry) {

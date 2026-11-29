@@ -10,6 +10,7 @@ import { toast, ToastStatic } from '@/components/ui/toaster';
 import { i18n } from '@/localization';
 import uniqueId from '@/utils/unique-id';
 import { sourceDisplayNameFromPaths } from '@/utils/source-display-name';
+import { showOperationToast, type UndoAction } from '@/utils/operation-toast';
 // FORK-MODIFICATION 2026-11-01：删除作业扫描阶段的规模摘要。
 import {
   isDeleteScanCompleted,
@@ -98,6 +99,14 @@ export interface StartDeleteJobOptions {
   label: string;
   displayPath: string;
   /**
+   * FORK-MODIFICATION 2026-11-29（移植上游 f5834c2b）：算出「移到回收站」的撤销动作。
+   *
+   * 只有走回收站的删除才可能撤销；永久删除没有回收站可回。调用方
+   * （`file-operation-undo.ts`）在**删除之前**就把收藏、标签、历史、目录设置
+   * 拍下来 —— 删除后那些账已经被清掉了。
+   */
+  getUndo?: (trashedPaths: string[]) => UndoAction | null;
+  /**
    * FORK-MODIFICATION 2026-11-01：扫描阶段数完时回调一次（整个作业至多一次）。
    *
    * 规模提示的语义不变（「正在删除 N 个项目」是进行中提示，不是删除前的
@@ -107,7 +116,10 @@ export interface StartDeleteJobOptions {
   onScanCompleted?: (summary: DeleteScanSummary) => void;
 }
 
-function toastDeleteSuccess(payload: DeleteJobFinishedPayload) {
+function toastDeleteSuccess(
+  payload: DeleteJobFinishedPayload,
+  getUndo: StartDeleteJobOptions['getUndo'],
+) {
   // FORK-MODIFICATION 2026-10-22：报**真实删掉的条目数**。
   //
   // 旧实现报的是顶层路径数 —— 删一棵含 25 万个文件的目录树，弹出来的却是
@@ -117,14 +129,13 @@ function toastDeleteSuccess(payload: DeleteJobFinishedPayload) {
     ? 'notifications.trashedNItems'
     : 'notifications.deletedNItems';
 
-  toast.custom(markRaw(ToastStatic), {
-    componentProps: {
-      data: {
-        title: i18n.global.t(titleKey, { totalAmount: deletedCount }),
-        description: '',
-      },
-    },
+  // FORK-MODIFICATION 2026-11-29（移植上游 f5834c2b）：通知里显示受影响的路径；
+  // 只有进了回收站的删除才给「撤销」。
+  showOperationToast({
+    title: i18n.global.t(titleKey, { totalAmount: deletedCount }),
+    paths: { sources: payload.deletedPaths },
     duration: 2500,
+    undo: payload.useTrash ? getUndo?.(payload.deletedPaths) : null,
   });
 }
 
@@ -160,7 +171,10 @@ export const useDeleteJobsStore = defineStore('delete-jobs', () => {
   const inFlightResults = new Map<string, Promise<DeleteJobResult>>();
   const completionHandlers = new Map<
     string,
-    { resolve: (result: DeleteJobResult) => void }
+    {
+      resolve: (result: DeleteJobResult) => void;
+      getUndo: StartDeleteJobOptions['getUndo'];
+    }
   >();
   // FORK-MODIFICATION 2026-11-01：扫描阶段的规模回调（每个作业至多一次）。
   const scanHandlers = new Map<string, (summary: DeleteScanSummary) => void>();
@@ -247,7 +261,7 @@ export const useDeleteJobsStore = defineStore('delete-jobs', () => {
         }
         else if (payload.success) {
           statusCenterStore.completeOperation(payload.jobId, 'completed');
-          toastDeleteSuccess(payload);
+          toastDeleteSuccess(payload, handlers.getUndo);
           handlers.resolve({
             success: true,
             cancelled: false,
@@ -301,7 +315,10 @@ export const useDeleteJobsStore = defineStore('delete-jobs', () => {
     const statusCenterStore = useStatusCenterStore();
 
     return new Promise((resolve, reject) => {
-      completionHandlers.set(jobId, { resolve });
+      completionHandlers.set(jobId, {
+        resolve,
+        getUndo: options.getUndo,
+      });
 
       if (options.onScanCompleted) {
         scanHandlers.set(jobId, options.onScanCompleted);

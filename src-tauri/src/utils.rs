@@ -3,20 +3,35 @@
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 use std::collections::HashSet;
-use std::fs::Metadata;
-use std::path::Path;
+use std::fs::{self, File, Metadata, OpenOptions};
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(windows)]
 use windows::core::PCWSTR;
 #[cfg(windows)]
-use windows::Win32::Storage::FileSystem::GetDriveTypeW;
+use windows::Win32::Storage::FileSystem::{
+    GetDriveTypeW, MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+};
 
 #[cfg(windows)]
 const DRIVE_REMOTE: u32 = 4;
 
+// FORK-MODIFICATION 2026-11-28（批次 84，上游 #659）：反斜杠**只在 Windows 上**是路径分隔符。
+//
+// 旧实现无条件 `replace('\\', "/")` ⇒ Linux/macOS 上文件名里带 `\` 的条目
+// （`back\slash.txt`）会被当成 `back/slash.txt`，删错文件、点开错目录。
+// Windows 侧的行为**逐字不变**（`replace` 仍在，只是被 `#[cfg]` 圈住）。
+#[cfg(windows)]
 pub fn normalize_path(path: &str) -> String {
     path.replace('\\', "/")
+}
+
+#[cfg(not(windows))]
+pub fn normalize_path(path: &str) -> String {
+    path.to_string()
 }
 
 pub fn path_is_descendant_of(child: &str, ancestor: &str) -> bool {
@@ -169,6 +184,131 @@ pub fn unique_path_with_index(
 }
 
 // ---------------------------------------------------------------------------
+// 原子写
+//
+// FORK-MODIFICATION 2026-11-29（批次 90，上游 #660）：跨平台原子写。
+//
+// 为什么要「原子」：用户设置的存储档是**原地覆写**的 —— 进程在写到一半时被杀，
+// 磁盘上会留下一个截断的 JSON。恢复流程要靠 `.backup` 副本把内容**整份换回去**，
+// 换的过程本身也必须原子，否则「恢复」动作自己也能造出一个坏档。
+//
+// Windows 走 `MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`，
+// 其它平台走 `fs::rename`（POSIX 上 rename 同目录内是原子的）。
+//
+// 这个实现原本住在 `windows_installation.rs`（Windows 专用）。搬到这里有两个理由：
+//   1. 跨平台 —— 存储档恢复在 Linux / macOS 上同样要能跑；
+//   2. 本仓规矩 —— `utils.rs` 不依赖 tauri，测试二进制链接它不会把 Wry 拖进 `cargo test --lib`。
+//
+// `windows_installation.rs` 保留同名再导出，既有调用点（默认文件管理器注册表与启动器）不用改。
+// ---------------------------------------------------------------------------
+
+static ATOMIC_WRITE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+fn create_atomic_write_file(parent: &Path, file_name: &str) -> Result<(File, PathBuf), String> {
+    loop {
+        let sequence = ATOMIC_WRITE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let temporary_path = parent.join(format!(
+            ".{file_name}.{}.{}.tmp",
+            std::process::id(),
+            sequence
+        ));
+
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary_path)
+        {
+            Ok(file) => return Ok((file, temporary_path)),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(error) => {
+                return Err(format!(
+                    "Failed to create temporary file \"{}\": {error}",
+                    temporary_path.display()
+                ));
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+fn replace_file_with_temporary_file(temporary_path: &Path, path: &Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+
+    let temporary_path_wide = temporary_path
+        .as_os_str()
+        .encode_wide()
+        .chain([0])
+        .collect::<Vec<_>>();
+    let destination_path_wide = path
+        .as_os_str()
+        .encode_wide()
+        .chain([0])
+        .collect::<Vec<_>>();
+
+    unsafe {
+        MoveFileExW(
+            PCWSTR(temporary_path_wide.as_ptr()),
+            PCWSTR(destination_path_wide.as_ptr()),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    }
+    .map_err(|error| error.to_string())
+}
+
+#[cfg(not(windows))]
+fn replace_file_with_temporary_file(temporary_path: &Path, path: &Path) -> Result<(), String> {
+    fs::rename(temporary_path, path).map_err(|error| error.to_string())
+}
+
+pub fn write_file_atomically(path: &Path, contents: &[u8]) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| format!("Path \"{}\" has no parent directory", path.display()))?;
+    fs::create_dir_all(parent).map_err(|error| {
+        format!(
+            "Failed to create parent directory \"{}\": {error}",
+            parent.display()
+        )
+    })?;
+
+    let file_name = path
+        .file_name()
+        .and_then(|file_name| file_name.to_str())
+        .ok_or_else(|| format!("Path \"{}\" has no valid file name", path.display()))?;
+    let (mut temporary_file, temporary_path) = create_atomic_write_file(parent, file_name)?;
+
+    let write_result = (|| {
+        temporary_file.write_all(contents).map_err(|error| {
+            format!(
+                "Failed to write temporary file \"{}\": {error}",
+                temporary_path.display()
+            )
+        })?;
+        temporary_file.sync_all().map_err(|error| {
+            format!(
+                "Failed to flush temporary file \"{}\": {error}",
+                temporary_path.display()
+            )
+        })?;
+        drop(temporary_file);
+
+        replace_file_with_temporary_file(&temporary_path, path).map_err(|error| {
+            format!(
+                "Failed to atomically replace \"{}\" with \"{}\": {error}",
+                path.display(),
+                temporary_path.display()
+            )
+        })
+    })();
+
+    if write_result.is_err() {
+        let _ = fs::remove_file(&temporary_path);
+    }
+
+    write_result
+}
+
+// ---------------------------------------------------------------------------
 // 回收站可用性
 //
 // FORK-MODIFICATION 2026-10-20：移植上游 0ae258d6（SMB 移到回收站前确认）。
@@ -310,7 +450,25 @@ pub fn format_trash_error(error: trash::Error) -> String {
 
 #[cfg(test)]
 mod path_minimize_tests {
-    use super::{minimize_delete_paths, path_is_descendant_of};
+    use super::{minimize_delete_paths, normalize_path, path_is_descendant_of};
+
+    // FORK-MODIFICATION 2026-11-28（批次 84，上游 #659）：归一化按平台分叉。
+    #[test]
+    fn normalize_path_replaces_backslash_only_on_windows() {
+        if cfg!(windows) {
+            assert_eq!(normalize_path("C:\\dir\\file.txt"), "C:/dir/file.txt");
+        } else {
+            assert_eq!(normalize_path("C:\\dir\\file.txt"), "C:\\dir\\file.txt");
+        }
+    }
+
+    // Windows 上不编译、不运行（`#[cfg(unix)]`）—— 本机是 Windows，这条只在 unix 上跑。
+    #[cfg(unix)]
+    #[test]
+    fn normalize_path_keeps_backslash_on_unix() {
+        assert_eq!(normalize_path("/home/user/back\\slash.txt"), "/home/user/back\\slash.txt");
+        assert_eq!(normalize_path("back\\slash.txt"), "back\\slash.txt");
+    }
 
     #[test]
     fn descendant_under_root() {
@@ -454,5 +612,48 @@ mod recycle_bin_tests {
             r"\\server\share\file.txt",
         )
         .is_err());
+    }
+}
+
+// FORK-MODIFICATION 2026-11-29（批次 90，上游 #660）：原子写的测试。
+//
+// 「目录里只剩 1 个文件」这条断言不是摆设：临时文件（`.<name>.<pid>.<seq>.tmp`）
+// 是原子写的中间产物，它没被清掉的话，恢复流程会在用户数据目录里攒垃圾，
+// 而且下次启动的 `create_atomic_write_file` 序号还会继续往上撞。
+#[cfg(test)]
+mod atomic_write_tests {
+    use super::write_file_atomically;
+
+    #[test]
+    fn atomic_file_write_replaces_existing_content() {
+        let temporary_directory = tempfile::tempdir().expect("temporary directory");
+        let path = temporary_directory.path().join("state.txt");
+        std::fs::write(&path, b"old").expect("initial file");
+
+        write_file_atomically(&path, b"new").expect("atomic replacement");
+
+        assert_eq!(std::fs::read(&path).expect("replaced file"), b"new");
+        assert_eq!(
+            std::fs::read_dir(temporary_directory.path())
+                .expect("directory listing")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn atomic_file_write_creates_a_missing_file() {
+        let temporary_directory = tempfile::tempdir().expect("temporary directory");
+        let path = temporary_directory.path().join("fresh.json");
+
+        write_file_atomically(&path, b"{\"a\":1}").expect("atomic creation");
+
+        assert_eq!(std::fs::read(&path).expect("created file"), b"{\"a\":1}");
+        assert_eq!(
+            std::fs::read_dir(temporary_directory.path())
+                .expect("directory listing")
+                .count(),
+            1
+        );
     }
 }

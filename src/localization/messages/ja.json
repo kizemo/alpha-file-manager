@@ -305,6 +305,21 @@
         "thumbnailSizeLarge": "Large",
         "thumbnailSizeXLarge": "Extra large"
       },
+      "defaultTerminal": {
+        "title": "既定のターミナル",
+        "description": "「ターミナルで開く」で起動するターミナルを選びます。",
+        "systemDefault": "システムの既定",
+        "custom": "カスタム",
+        "command": "コマンド",
+        "commandPlaceholder": "パスまたはコマンド (例: kitty)",
+        "arguments": "引数",
+        "argumentsPlaceholder": "--working-directory {placeholder}",
+        "argumentsHint": "フォルダのパスには {placeholder} を使います。パスはシェルを通さず引数として渡されます。省略すると、そのフォルダでターミナルが起動します。",
+        "notInstalled": "このターミナルはインストールされていません。使えるようになるまで、システムの既定を開きます。",
+        "commandNotFound": "このコマンドは見つかりませんでした。",
+        "commandInvalid": "ターミナルのコマンドが正しくありません。",
+        "argumentsInvalid": "引数に閉じられていない引用符があります。"
+      },
       "startupPage": {
         "title": "起動ページ",
         "description": "アプリ起動時に表示するページを選びます。",
@@ -449,7 +464,13 @@
       "muteVideoPreviewByDefault": "動画プレビューをデフォルトでミュート",
       "muteVideoPreviewByDefaultDescription": "情報パネルのプレビューで動画を自動的にミュートし、フォルダー閲覧中の予期しない音声を防ぎます。",
       "autoplayVideoPreview": "動画プレビューを自動再生",
-      "autoplayVideoPreviewDescription": "動画ファイルを選択したとき、情報パネルのプレビューで再生を開始します。"
+      "autoplayVideoPreviewDescription": "動画ファイルを選択したとき、情報パネルのプレビューで再生を開始します。",
+      "autoPreviewFileTypes": "自動プレビュー",
+      "autoPreviewFileTypesDescription": "選択するとすぐにプレビューを読み込むファイル形式です。チェックしていない形式には「プレビューを読み込む」ボタンが表示されます。",
+      "autoPreviewMaxSize": "大きなファイルの上限",
+      "autoPreviewMaxSizeDescription": "これより大きな PDF と原寸表示の画像はすぐに読み込まず「プレビューを読み込む」ボタンを表示するため、名前の変更や移動のための選択が速いままです。",
+      "autoPreviewSizeOption": "{size} MB",
+      "autoPreviewNoLimit": "上限なし"
     },
     "addressBar": {
       "addressBarActions": "アドレスバーアクション",
@@ -952,6 +973,7 @@
     "infoPanelPreview": "info, panel, preview, image, thumbnail, memory, original, video, mute, autoplay",
     "performance": "performance, memory, quick view, print, window, launch, preload",
     "fileView": "ファイルビュー, ボックス選択, ドラッグ選択, リスト, グリッド, 間隔, 余白, folder, folders, first, top, sort, sorting, order, ordering, list, files, file, directory, directories, group, grouping, view, precedence",
+    "defaultTerminal": "ターミナル, コンソール, シェル, コマンド, 既定, ターミナルで開く",
     "tabsWorkspaces": "タブ, ワークスペース, 閉じる, 最後のタブ, デフォルトタブ",
     "defaultDirectory": "ホーム, locations, このPC, コンピュータ, ドライブ, デフォルトフォルダー, デフォルトディレクトリ, 新しいタブ, カスタムパス",
     "startupPage": "起動ページ, 起動, スタート, 起動時に開く, ホーム, クイックアクセス, ナビゲーター, 最後のページ, 復元, ページ",
@@ -1146,6 +1168,12 @@
     "createdNLinks": "0 個のリンクを作成しました | 1 個のリンクを作成しました | {n} 個のリンクを作成しました | {n} 個のリンクを作成しました",
     "createdNOfNLinks": "{total} 件中 {created} 件のリンクを作成しました",
     "linkCreationPartialFailureDescription": "{count} 件のリンクに失敗しました。最初のエラー: {error}",
+    "storageRestoredFromBackup": "保存データをバックアップから復元しました",
+    "storageRestoredFromBackupDescription": "一部の保存データが破損していたため、前回のアプリ起動時に作成されたバックアップから復元しました。最近の変更が失われている可能性があります。",
+    "storageResetToDefaults": "保存データをリセットしました",
+    "storageResetToDefaultsDescription": "一部の保存データが破損しており、利用できるバックアップがなかったため、既定値にリセットしました。",
+    "undo": "元に戻す",
+    "undoFailed": "元に戻せませんでした",
     "deletingLargeBatch": "Deleting {count} items",
     "deletingLargeBatchDetail": "{files} files · {directories} folders · {size}"
   },
@@ -1277,7 +1305,19 @@
     "openInTerminal": "ターミナルで開く",
     "noTerminalsFound": "ターミナルが見つかりません",
     "holdModifierForAdmin": "{modifier}キーを押しながら管理者として開く",
-    "defaultLabel": "デフォルト"
+    "defaultLabel": "デフォルト",
+    "errorTitle": "ターミナルを開けませんでした",
+    "openFailed": "ターミナルを開けませんでした",
+    "noTerminalAvailable": "使えるターミナルがありません",
+    "customCommandMissing": "カスタムターミナルのコマンドを入力してください",
+    "customCommandInvalid": "カスタムターミナルのコマンドが正しくありません",
+    "customArgumentsInvalid": "カスタムターミナルの引数に閉じられていない引用符があります",
+    "customCommandNotFound": "カスタムターミナルのコマンドが見つかりません",
+    "selectedTerminalMissing": "選択したターミナルはインストールされていません",
+    "adminCancelled": "管理者の承認がキャンセルされました。",
+    "adminUnavailable": "このターミナルを管理者として開くことはできません。",
+    "directoryNotFound": "フォルダが見つかりません: {path}",
+    "openedSystemDefault": "代わりにシステムの既定のターミナルを開きました。"
   },
   "conflict": "コンフリクト",
   "conflictDialog": {
@@ -1344,6 +1384,9 @@
     "videos": "動画",
     "video": "動画",
     "pdfPreviewFrameTitle": "PDFプレビュー",
+    "infoPanelLoadPreview": "プレビューを読み込む",
+    "infoPanelPreviewDisabled": "このファイル形式の自動プレビューはオフです",
+    "infoPanelPreviewTooLarge": "大きなファイル ({size})。プレビューは自動では読み込まれません",
     "otherFiles": "その他のファイル",
     "itemCount": "{count} 項目",
     "itemCountShort": "{count} 項目",

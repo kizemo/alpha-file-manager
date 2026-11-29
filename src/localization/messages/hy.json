@@ -342,6 +342,21 @@
         "thumbnailSizeLarge": "Large",
         "thumbnailSizeXLarge": "Extra large"
       },
+      "defaultTerminal": {
+        "title": "Լռելյայն տերմինալ",
+        "description": "Ընտրեք, թե որ տերմինալը բացվի «Բացել տերմինալում» հրամանով։",
+        "systemDefault": "Համակարգի լռելյայն",
+        "custom": "Հատուկ",
+        "command": "Հրաման",
+        "commandPlaceholder": "Ուղի կամ հրաման, օրինակ kitty",
+        "arguments": "Արգումենտներ",
+        "argumentsPlaceholder": "--working-directory {placeholder}",
+        "argumentsHint": "Թղթապանակի ուղու համար օգտագործեք {placeholder}։ Ուղին փոխանցվում է որպես արգումենտ, ոչ թե shell-ով։ Եթե այն բաց թողնեք, տերմինալը կսկսի այդ թղթապանակում։",
+        "notInstalled": "Այս տերմինալը տեղադրված չէ։ Մինչ այն հասանելի լինի, «Բացել տերմինալում» կօգտագործի համակարգի լռելյայնը։",
+        "commandNotFound": "Այս հրամանը չի գտնվել։",
+        "commandInvalid": "Տերմինալի հրամանը վավեր չէ։",
+        "argumentsInvalid": "Արգումենտներում չփակված չակերտ կա։"
+      },
       "startupPage": {
         "title": "Գործարկման էջ",
         "description": "Ընտրեք, թե որ էջը ցուցադրել ծրագիրը գործարկելիս:",
@@ -486,7 +501,13 @@
       "muteVideoPreviewByDefault": "Անջատել վիդեոյի ձայնը նախադիտման մեջ՝ լռելյայնով",
       "muteVideoPreviewByDefaultDescription": "Ավտոմատ անջատում է ձայնը տեղեկատույում, բացառելով աուդիոյի պատահական միացումը պանակները նայելիս։",
       "autoplayVideoPreview": "Ավտոմատ նվագարկել տեսանյութերի նախադիտումները",
-      "autoplayVideoPreviewDescription": "Սկսում է վիդեոյի նվագարկումը, երբ դուք ընտրում եք վիդեոն նախադիտման մեջ։"
+      "autoplayVideoPreviewDescription": "Սկսում է վիդեոյի նվագարկումը, երբ դուք ընտրում եք վիդեոն նախադիտման մեջ։",
+      "autoPreviewFileTypes": "Ավտոմատ նախադիտում",
+      "autoPreviewFileTypesDescription": "Ֆայլերի տեսակներ, որոնց նախադիտումը բեռնվում է ընտրելիս: Չնշված տեսակները ցույց են տալիս \"Բեռնել նախադիտումը\" կոճակը:",
+      "autoPreviewMaxSize": "Մեծ ֆայլերի սահմանաչափ",
+      "autoPreviewMaxSizeDescription": "Ավելի մեծ PDF ֆայլերը և ամբողջական չափով ցուցադրվող պատկերները բեռնվելու փոխարեն ցույց են տալիս \"Բեռնել նախադիտումը\" կոճակը, որպեսզի վերանվանելու կամ տեղափոխելու համար ընտրելը արագ մնա:",
+      "autoPreviewSizeOption": "{size} ՄԲ",
+      "autoPreviewNoLimit": "Առանց սահմանաչափի"
     },
     "addressBar": {
       "addressBarActions": "Գործողությունները հասցեի տողի հետ",
@@ -988,6 +1009,7 @@
     "autostart": "ավտոբացում, միացում, boot, մուտք համակարգ, միացում, համակարգ",
     "performance": "կատարողականություն, հիշողություն, արագ դիտում, տպում, պատուհան, գործարկում, նախաբեռնում",
     "fileView": "ֆայլի դիտում, վանդակի ընտրություն, քաշելու ընտրություն, ցանկ, ցանց, բացատներ, լրացում, միջակայք, folder, folders, first, top, sort, sorting, order, ordering, list, files, file, directory, directories, group, grouping, view, precedence",
+    "defaultTerminal": "տերմինալ, կոնսոլ, shell, հրաման, լռելյայն, բացել տերմինալում",
     "extensions": "ընդլայնումներ, պլագիններ, addon-ներ, կարգավորում, կարգավորումներ",
     "tabsWorkspaces": "թաբեր, աշխատատարածքներ, փակել, վերջին թաբ, լռելյայն թաբ",
     "defaultDirectory": "տուն, locations, այս համակարգիչ, սկավառակներ, լռելյայն պանակ, նոր թաբ, հատուկ ուղի",
@@ -1183,6 +1205,12 @@
     "createdNLinks": "Ստեղծվել է 0 հղում | Ստեղծվել է 1 հղում | Ստեղծվել է {n} հղում | Ստեղծվել է {n} հղում",
     "createdNOfNLinks": "Ստեղծվել է {created}/{total} հղում",
     "linkCreationPartialFailureDescription": "{count} հղում չհաջողվեց։ Առաջին սխալը՝ {error}",
+    "storageRestoredFromBackup": "Պահված տվյալները վերականգնվել են պահուստային պատճենից",
+    "storageRestoredFromBackupDescription": "Պահված տվյալների մի մասը վնասված էր։ Դրանք վերականգնվել են հավելվածի վերջին գործարկման ժամանակ ստեղծված պահուստային պատճենից, ուստի վերջին փոփոխությունները կարող են բացակայել։",
+    "storageResetToDefaults": "Պահված տվյալները վերակայվել են",
+    "storageResetToDefaultsDescription": "Պահված տվյալների մի մասը վնասված էր, և պահուստային պատճեն չկար, ուստի դրանք վերակայվել են լռելյայն արժեքներին։",
+    "undo": "Հետարկել",
+    "undoFailed": "Չհաջողվեց հետարկել",
     "deletingLargeBatch": "Deleting {count} items",
     "deletingLargeBatchDetail": "{files} files · {directories} folders · {size}"
   },
@@ -1315,7 +1343,19 @@
     "openInTerminal": "Բացել տերմինալում",
     "noTerminalsFound": "Տերմինալ չգտնվեց",
     "holdModifierForAdmin": "Սեղմեք {modifier}-ը՝ ադմինի անունից բացելու համար",
-    "defaultLabel": "Լռելյայն"
+    "defaultLabel": "Լռելյայն",
+    "errorTitle": "Չհաջողվեց բացել տերմինալը",
+    "openFailed": "Չհաջողվեց բացել տերմինալը",
+    "noTerminalAvailable": "Հասանելի տերմինալ չկա",
+    "customCommandMissing": "Մուտքագրեք հրաման հատուկ տերմինալի համար",
+    "customCommandInvalid": "Հատուկ տերմինալի հրամանը վավեր չէ",
+    "customArgumentsInvalid": "Հատուկ տերմինալի արգումենտներում չփակված չակերտ կա",
+    "customCommandNotFound": "Հատուկ տերմինալի հրամանը չի գտնվել",
+    "selectedTerminalMissing": "Ընտրված տերմինալը տեղադրված չէ",
+    "adminCancelled": "Ադմինիստրատորի հաստատումը չեղարկվել է։",
+    "adminUnavailable": "Այս տերմինալը հնարավոր չէ բացել որպես ադմինիստրատոր։",
+    "directoryNotFound": "Պանակը չի գտնվել: {path}",
+    "openedSystemDefault": "Փոխարենը բացվել է համակարգի լռելյայն տերմինալը։"
   },
   "conflict": "Կոնֆլիկտ",
   "conflictDialog": {
@@ -1384,6 +1424,9 @@
     "videos": "Վիդեոներ",
     "video": "Վիդեո",
     "pdfPreviewFrameTitle": "PDF-ի նախադիտում",
+    "infoPanelLoadPreview": "Բեռնել նախադիտումը",
+    "infoPanelPreviewDisabled": "Այս ֆայլի տեսակի համար ավտոմատ նախադիտումն անջատված է",
+    "infoPanelPreviewTooLarge": "Մեծ ֆայլ ({size}): Նախադիտումը ավտոմատ չի բեռնվում",
     "otherFiles": "Այլ ֆայլեր",
     "itemCount": "{count} իր",
     "itemCountShort": "{count} իր",

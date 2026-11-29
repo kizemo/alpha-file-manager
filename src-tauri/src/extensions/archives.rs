@@ -5,7 +5,6 @@
 use std::fs;
 use std::io::{self, Read};
 use std::path::Path;
-use std::path::PathBuf;
 
 enum ArchiveFormat {
     Zip,
@@ -33,7 +32,9 @@ fn extract_tar_from_reader<R: Read>(reader: R, dest_dir: &Path) -> Result<(), St
         .read_to_end(&mut archive_bytes)
         .map_err(|error| format!("Failed to read tar stream: {}", error))?;
 
-    let mut root_dir: Option<PathBuf> = None;
+    // FORK-MODIFICATION 2026-11-28（批次 84，上游 #658）：根目录由**全部**条目共同决定。
+    // 旧逻辑「遇到第一个嵌套条目就 break」⇒ 多顶层 tar 会被拍平。
+    let mut entry_paths = Vec::new();
     {
         let cursor = io::Cursor::new(&archive_bytes);
         let mut archive = tar::Archive::new(cursor);
@@ -50,15 +51,13 @@ fn extract_tar_from_reader<R: Read>(reader: R, dest_dir: &Path) -> Result<(), St
             if !crate::archive::is_safe_archive_relative_path(&path) {
                 return Err("Tar contains unsafe path entry".to_string());
             }
-            let mut components = path.components();
-            if let Some(first) = components.next() {
-                if components.next().is_some() {
-                    root_dir = Some(PathBuf::from(first.as_os_str()));
-                    break;
-                }
+            let entry_type = entry.header().entry_type();
+            if entry_type.is_dir() || entry_type.is_file() {
+                entry_paths.push((path, entry_type.is_dir()));
             }
         }
     }
+    let root_dir = crate::archive::shared_root_directory(entry_paths);
 
     let cursor = io::Cursor::new(&archive_bytes);
     let mut archive = tar::Archive::new(cursor);
@@ -148,5 +147,53 @@ pub fn extract_archive(
             let decoder = flate2::read::GzDecoder::new(file);
             extract_tar_from_reader(decoder, dest_dir)
         }
+    }
+}
+
+// FORK-MODIFICATION 2026-11-28（批次 84，上游 #658）：tar 侧的同形用例。
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn build_tar_with_files(entry_names: &[&str]) -> Vec<u8> {
+        let mut builder = tar::Builder::new(Vec::new());
+        for entry_name in entry_names {
+            let data = entry_name.as_bytes();
+            let mut header = tar::Header::new_gnu();
+            header.set_path(entry_name).unwrap();
+            header.set_size(data.len() as u64);
+            header.set_mode(0o644);
+            header.set_entry_type(tar::EntryType::Regular);
+            header.set_cksum();
+            builder.append(&header, &data[..]).unwrap();
+        }
+        builder.into_inner().unwrap()
+    }
+
+    #[test]
+    fn tar_extraction_keeps_folders_when_archive_has_several_top_level_items() {
+        let temp = tempfile::tempdir().unwrap();
+        let archive_bytes = build_tar_with_files(&["README.md", "src/main.rs", "docs/guide.md"]);
+
+        let extract_dir = temp.path().join("extract");
+        extract_tar_from_reader(io::Cursor::new(archive_bytes), &extract_dir).unwrap();
+
+        assert!(extract_dir.join("README.md").is_file());
+        assert!(extract_dir.join("src").join("main.rs").is_file());
+        assert!(extract_dir.join("docs").join("guide.md").is_file());
+        assert!(!extract_dir.join("main.rs").exists());
+    }
+
+    #[test]
+    fn tar_extraction_strips_single_shared_root_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let archive_bytes = build_tar_with_files(&["project/README.md", "project/src/main.rs"]);
+
+        let extract_dir = temp.path().join("extract");
+        extract_tar_from_reader(io::Cursor::new(archive_bytes), &extract_dir).unwrap();
+
+        assert!(extract_dir.join("README.md").is_file());
+        assert!(extract_dir.join("src").join("main.rs").is_file());
+        assert!(!extract_dir.join("project").exists());
     }
 }

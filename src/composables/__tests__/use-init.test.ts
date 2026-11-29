@@ -338,6 +338,12 @@ vi.mock('@/utils/app-splash', () => ({
   removeAppSplash: removeAppSplashMock,
 }));
 
+// FORK-MODIFICATION 2026-11-29（批次 90，上游 #660）：启动时的存储恢复提示要
+// 真的去 invoke 后端读启动快照，这里换成桩。
+vi.mock('@/stores/storage/utils/startup-storage-recovery-notice', () => ({
+  showStartupStorageRecoveryNotice: vi.fn(async () => undefined),
+}));
+
 vi.mock('@/utils/open-navigator-directory', () => ({
   preloadNavigatorRoute: vi.fn(),
 }));

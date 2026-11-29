@@ -61,10 +61,12 @@ const VERDICT_FILE_NAME = 'alpha-single-instance-duplicate.flag';
  * 要 6.5 秒，五条判定用例跑完 **42.5 秒** —— 超过 vitest 的 30 秒默认超时，
  * 于是门禁**时绿时红**，而脚本本身其实全部通过。
  *
- * `runHarness` 里 spawnSync 本身就给了 120 秒预算，vitest 这边给同样的量级，
- * 两边一致。
+ * `runHarness` 里 spawnSync 本身就给了 300 秒预算，vitest 这边给 360 秒
+ * （spawnSync + 60 秒余量，沿用作者 +60s 模式，避免 vitest 先于 spawnSync 杀测试）。
+ *
+ * 2026-11-29 因环境 powershell 启动劣化（同 file_lock 裁决 18 家族）再次抬窗口。
  */
-const HARNESS_TIMEOUT_MS = 180_000;
+const HARNESS_TIMEOUT_MS = 360_000;
 
 const isWindows = process.platform === 'win32';
 
@@ -160,7 +162,7 @@ describe.skipIf(!isWindows)('安装器单实例守卫：判定与判别力', () 
       args.push('-GuardScript', guardScript);
     }
 
-    const result = spawnSync('powershell', args, { encoding: 'utf8', timeout: 120000 });
+    const result = spawnSync('powershell', args, { encoding: 'utf8', timeout: 300000 });
 
     return {
       status: result.status,

@@ -305,6 +305,21 @@
         "thumbnailSizeLarge": "Large",
         "thumbnailSizeXLarge": "Extra large"
       },
+      "defaultTerminal": {
+        "title": "Varsayılan terminal",
+        "description": "Terminalde aç için hangi terminalin açılacağını seçin.",
+        "systemDefault": "Sistem varsayılanı",
+        "custom": "Özel",
+        "command": "Komut",
+        "commandPlaceholder": "Yol veya komut, örneğin kitty",
+        "arguments": "Argümanlar",
+        "argumentsPlaceholder": "--working-directory {placeholder}",
+        "argumentsHint": "Klasör yolu için {placeholder} kullanın. Yol bir kabuk üzerinden değil, argüman olarak iletilir. Bırakırsanız terminal o klasörde başlar.",
+        "notInstalled": "Bu terminal yüklü değil. Kullanılabilir olana kadar Terminalde aç sistem varsayılanını kullanır.",
+        "commandNotFound": "Bu komut bulunamadı.",
+        "commandInvalid": "Terminal komutu geçersiz.",
+        "argumentsInvalid": "Argümanlarda kapanmamış bir tırnak var."
+      },
       "startupPage": {
         "title": "Başlangıç sayfası",
         "description": "Uygulama başladığında hangi sayfanın gösterileceğini seçin.",
@@ -449,7 +464,13 @@
       "muteVideoPreviewByDefault": "Video önizlemesini varsayılan olarak sessize al",
       "muteVideoPreviewByDefaultDescription": "Klasörlerde gezinirken beklenmedik sesleri önlemek için bilgi paneli önizlemesindeki videoları otomatik olarak sessize alır.",
       "autoplayVideoPreview": "Video önizlemelerini otomatik oynat",
-      "autoplayVideoPreviewDescription": "Bir video dosyası seçtiğinizde bilgi paneli önizlemesinde oynatmayı başlatır."
+      "autoplayVideoPreviewDescription": "Bir video dosyası seçtiğinizde bilgi paneli önizlemesinde oynatmayı başlatır.",
+      "autoPreviewFileTypes": "Otomatik önizleme",
+      "autoPreviewFileTypesDescription": "Seçildiğinde önizlemesi hemen yüklenen dosya türleri. İşaretlenmemiş türler \"Önizlemeyi yükle\" düğmesini gösterir.",
+      "autoPreviewMaxSize": "Büyük dosya sınırı",
+      "autoPreviewMaxSizeDescription": "Daha büyük PDF'ler ve tam boyutlu görseller yüklenmek yerine \"Önizlemeyi yükle\" düğmesini gösterir, böylece yeniden adlandırmak veya taşımak için seçmek hızlı kalır.",
+      "autoPreviewSizeOption": "{size} MB",
+      "autoPreviewNoLimit": "Sınır yok"
     },
     "addressBar": {
       "addressBarActions": "Adres çubuğu işlemleri",
@@ -952,6 +973,7 @@
     "infoPanelPreview": "info, panel, preview, image, thumbnail, memory, original, video, mute, autoplay",
     "performance": "performance, memory, quick view, print, window, launch, preload",
     "fileView": "dosya görünümü, kutu seçimi, sürükleme seçimi, liste, ızgara, boşluklar, dolgu, folder, folders, first, top, sort, sorting, order, ordering, list, files, file, directory, directories, group, grouping, view, precedence",
+    "defaultTerminal": "terminal, konsol, kabuk, komut, varsayılan, terminalde aç",
     "tabsWorkspaces": "sekmeler, çalışma alanları, kapat, son sekme, varsayılan sekme",
     "defaultDirectory": "ana sayfa, locations, bu bilgisayar, sürücüler, varsayılan klasör, varsayılan dizin, yeni sekme, özel yol",
     "startupPage": "başlangıç sayfası, başlangıç, başlangıçta aç, ana sayfa, hızlı erişim, gezgin, son sayfa, geri yükle, sayfa",
@@ -1146,6 +1168,12 @@
     "createdNLinks": "0 bağlantı oluşturuldu | 1 bağlantı oluşturuldu | {n} bağlantı oluşturuldu | {n} bağlantı oluşturuldu",
     "createdNOfNLinks": "{total} bağlantıdan {created} tanesi oluşturuldu",
     "linkCreationPartialFailureDescription": "{count} bağlantı başarısız oldu. İlk hata: {error}",
+    "storageRestoredFromBackup": "Kaydedilen veriler yedekten geri yüklendi",
+    "storageRestoredFromBackupDescription": "Kaydedilen verilerin bir kısmı bozulmuştu. Uygulamanın son başlatılışında oluşturulan yedekten geri yüklendi, bu yüzden son değişiklikler eksik olabilir.",
+    "storageResetToDefaults": "Kaydedilen veriler sıfırlandı",
+    "storageResetToDefaultsDescription": "Kaydedilen verilerin bir kısmı bozulmuştu ve kullanılabilir bir yedek yoktu, bu yüzden varsayılan değerlere sıfırlandı.",
+    "undo": "Geri al",
+    "undoFailed": "Geri alınamadı",
     "deletingLargeBatch": "Deleting {count} items",
     "deletingLargeBatchDetail": "{files} files · {directories} folders · {size}"
   },
@@ -1277,7 +1305,19 @@
     "openInTerminal": "Terminalde aç",
     "noTerminalsFound": "Terminal bulunamadı",
     "holdModifierForAdmin": "Yönetici olarak açmak için {modifier} tuşunu basılı tutun",
-    "defaultLabel": "Varsayılan"
+    "defaultLabel": "Varsayılan",
+    "errorTitle": "Terminal açılamadı",
+    "openFailed": "Terminal açılamadı",
+    "noTerminalAvailable": "Kullanılabilir terminal yok",
+    "customCommandMissing": "Özel terminal için bir komut girin",
+    "customCommandInvalid": "Özel terminal komutu geçersiz",
+    "customArgumentsInvalid": "Özel terminal argümanlarında kapanmamış bir tırnak var",
+    "customCommandNotFound": "Özel terminal komutu bulunamadı",
+    "selectedTerminalMissing": "Seçilen terminal yüklü değil",
+    "adminCancelled": "Yönetici onayı iptal edildi.",
+    "adminUnavailable": "Bu terminal yönetici olarak açılamıyor.",
+    "directoryNotFound": "Dizin bulunamadı: {path}",
+    "openedSystemDefault": "Bunun yerine sistem varsayılan terminali açıldı."
   },
   "conflict": "Çatışma",
   "conflictDialog": {
@@ -1344,6 +1384,9 @@
     "videos": "Videolar",
     "video": "Video",
     "pdfPreviewFrameTitle": "PDF önizlemesi",
+    "infoPanelLoadPreview": "Önizlemeyi yükle",
+    "infoPanelPreviewDisabled": "Bu dosya türü için otomatik önizleme kapalı",
+    "infoPanelPreviewTooLarge": "Büyük dosya ({size}). Önizleme otomatik olarak yüklenmez",
     "otherFiles": "Diğer dosyalar",
     "itemCount": "{count} öğe",
     "itemCountShort": "{count} öğe",

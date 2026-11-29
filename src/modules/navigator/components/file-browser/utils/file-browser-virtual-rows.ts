@@ -140,6 +140,21 @@ export function getVirtualRowEnd(row: FileBrowserVirtualRow): number {
   return row.start + row.size;
 }
 
+export function getVirtualRowEntries(rows: FileBrowserVirtualRow[]): DirEntry[] {
+  const entries: DirEntry[] = [];
+
+  for (const row of rows) {
+    if (row.type === 'list-entry') {
+      entries.push(row.entry);
+    }
+    else if (row.type === 'grid-items') {
+      entries.push(...row.entries);
+    }
+  }
+
+  return entries;
+}
+
 // ---------------------------------------------------------------------------
 // FORK-MODIFICATION（批次 C3）：行模型（紧凑元数据 + 按需物化）
 // ---------------------------------------------------------------------------

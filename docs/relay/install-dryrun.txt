@@ -1,0 +1,41 @@
+OK workspace=F:/soft/00selfmade/filemanager/sigma-file-manager
+OK head=ea275b57 dirty_files=20
+OK runtime=mcode source=descriptor
+OK link_mode=session_tool chain_session_id=none
+OK ledger_absent path=F:\soft\00selfmade\filemanager\sigma-file-manager\docs\relay.json (will bootstrap)
+OK stage_titles source=default
+OK plan_doc=docs\plan-2026-11-27-batch73-candidates-23.md source=argument bytes=7037
+DRYRUN skip=lock_acquire skip=ledger_bootstrap skip=prompt_write
+DRYRUN prompt_preview_begin
+You are relay stage 1 of an unattended relay chain in this repository.
+
+WORKSPACE: F:\soft\00selfmade\filemanager\sigma-file-manager (absolute path, backslashes). Work only inside it.
+
+READ FIRST (full paths, read in this order):
+1. F:\soft\00selfmade\filemanager\sigma-file-manager\docs\relay.json            (state machine truth)
+2. F:\soft\00selfmade\filemanager\sigma-file-manager\docs\AGENT-RELAY.md        (protocol)
+3. F:\soft\00selfmade\filemanager\sigma-file-manager\docs\RELAY-ADAPTATION.md   (project adjudication)
+4. F:\soft\00selfmade\filemanager\sigma-file-manager\docs\plan-2026-11-27-batch73-candidates-23.md                   (source of truth for the target batch)
+5. F:\soft\00selfmade\filemanager\sigma-file-manager\docs\relay\start-relay.ps1 (this launcher, for the next stage)
+6. F:\soft\00selfmade\filemanager\sigma-file-manager\docs\relay\relay-lock.ps1  (lock protocol)
+7. F:\soft\00selfmade\filemanager\sigma-file-manager\docs\relay\relay-ledger.ps1 (ledger write gate)
+
+TARGET: 批次 73
+
+STAGE PLAN:
+1. stage 1 scope inventory
+
+RULES:
+- Validate docs\relay.json before touching anything: status must be running, current_stage must equal your stage, current_stage must not exceed max_stages. If any check fails, commit status=blocked through the ledger gate (see RULES), explain what is missing, and stop.
+- Exactly one stage per session. A stage owns a declared write set; the controller never edits product code directly, dispatch a worker sub-session for code changes and state the single allowed write set in the dispatch brief.
+- Session naming: this link is relay-01of06, the next one is relay-02of06-<short stage name>. Keep the relay- prefix, the zero padded ordinal and the chain length intact: the session list is how a human reads the chain order, and relay-10 must not sort beside relay-1.
+- Never pass an effort field to session_create (the schema has no such field).
+- Concurrency: the lock file docs\relay\.relay.lock is owned by you. Call relay-lock.ps1 -Action renew every few turns. Do not create a second chain while the ledger has an in_progress stage.
+- Ledger writes go through the gate docs\relay\relay-ledger.ps1, never by hand. Recipe: (1) run pwsh -NoProfile -File docs\relay\relay-ledger.ps1 -Action status and read sha256 from its LEDGER_STATE line. (2) Write an ASCII JSON patch file under docs\relay\ using only append-only intent: stage_done, stage_fields, append_stage, sessions_append, notes_append, ledger_docs_append, blocked_on_append, set_status, bump_current_stage, next_session_id. (3) Validate it with -DryRun on the same command. (4) Commit it with -Action commit and that same sha256. A stale sha means the ledger moved under you: re-read status, rebuild the patch, retry once. Exit codes: 0 committed, 2 bad argument, 3 refused (CAS conflict or rule violation), 4 lock timeout, 5 unreadable patch. status=running is reserved for the human who starts the chain. If the gate refuses and you cannot satisfy it, stop and report rather than editing the ledger directly.
+- Git write operations (commit, push, tag, stash, checkout) are a human checkpoint: never perform them, stop and report instead.
+- Write intermediate artifacts to files. Keep the conversation to pointers and conclusions. Do not fabricate acceptance evidence.
+- On completion: write docs\relay\stage-1-inventory.md, then commit that hand-off through the ledger gate (recipe above; it re-reads what it wrote and refuses to rewrite entries you did not create), then start the next stage with session_create using the same recipe, then call relay-lock.ps1 -Action adopt -SessionId <new session id>.
+- If the chain must stop: commit status=blocked with what is missing through the ledger gate (blocked_on_append plus set_status=blocked and an empty next_session_id), release the lock with relay-lock.ps1 -Action release, and explain in the final reply. Never start a next session in that case.
+The gate holds its own lock docs\relay\.ledger.lock, separate from the chain lock, so a ledger write cannot interleave with another writer.
+DRYRUN prompt_preview_end
+DONE exit=0 target=批次 73

@@ -25,13 +25,19 @@ import { isRemotePath } from '@/utils/remote-paths';
 import { clipboardPathsHoldRemote } from '@/utils/clipboard-routing';
 import { useQuickViewStore } from '@/stores/runtime/quick-view';
 import { toast, ToastStatic } from '@/components/ui/toaster';
+// FORK-MODIFICATION 2026-11-29（移植上游 19f83a92）：改名之后各处记着旧路径的账统一在这里搬。
+import { recordRenamedPath, recordStrandedRename } from '@/composables/record-renamed-path';
+// FORK-MODIFICATION 2026-11-29（移植上游 f5834c2b）：改名/删除的通知带「撤销」。
+import { createTrashUndo, showRenamedToast } from '@/composables/file-operation-undo';
 import { useLanShare } from '@/composables/use-lan-share';
 import { useCopyMoveWithConflicts } from '@/composables/use-copy-move-with-conflicts';
-import { getParentDirectory } from '@/utils/normalize-path';
+import { getParentDirectory, joinPath } from '@/utils/normalize-path';
 import { useNativePath } from '@/composables/use-native-path';
 // FORK-MODIFICATION 2026-11-06：「粘贴快捷方式」的执行封装。
 import { usePasteShortcut } from '@/composables/use-paste-shortcut';
-import { getSharedSourceDirectory } from '@/utils/file-operation-paths';
+import { getSharedSourceDirectory, arePathsEquivalent } from '@/utils/file-operation-paths';
+// FORK-MODIFICATION 2026-11-29（移植上游 19f83a92）：只改大小写不算撞名，要先问过它。
+import { getRenameConflictError } from '@/utils/rename-conflict';
 import { basenameFromPath } from '@/utils/source-display-name';
 import { resolveNavigableItemTarget } from '@/utils/resolve-navigable-item-target';
 import { openNavigatorNavigablePath } from '@/utils/open-navigator-directory';
@@ -302,6 +308,8 @@ export function useDirEntryActions() {
         const result = await deleteJobsStore.startJob(job.paths, job.useTrash, {
           label: job.useTrash ? t('notifications.trashingItems') : t('notifications.deletingItems'),
           displayPath,
+          // FORK-MODIFICATION 2026-11-29（移植上游 f5834c2b）：进回收站的删除可以撤销。
+          getUndo: createTrashUndo,
         });
 
         if (result.deletedPaths.length > 0) {
@@ -332,6 +340,29 @@ export function useDirEntryActions() {
     }
 
     return allSucceeded;
+  }
+
+  /**
+   * 目标目录里已有的条目名 —— 用来判断这次改名会不会撞名。
+   *
+   * 只有**当前标签页正好停在这个目录里**时才拿得到可靠的列表；
+   * 拿不到就返回空数组（= 不在前端拦，交给后端判断），
+   * 免得用一份过期列表否掉一次本来能成功的改名。
+   */
+  function directoryEntryNames(parentPath: string): string[] {
+    const currentTab = workspacesStore.currentTab;
+
+    if (!currentTab || !arePathsEquivalent(currentTab.path, parentPath)) {
+      return [];
+    }
+
+    const cachedEntries = workspacesStore.getCachedDirectoryEntries(parentPath);
+
+    if (!cachedEntries) {
+      return [];
+    }
+
+    return cachedEntries.map(directoryEntry => directoryEntry.name);
   }
 
   async function renameItem(entry: DirEntry, newName: string): Promise<boolean> {
@@ -375,6 +406,30 @@ export function useDirEntryActions() {
       return true;
     }
 
+    // FORK-MODIFICATION 2026-11-29（移植上游 19f83a92）：先问「会不会撞名」。
+    //
+    // 只改大小写（`old.txt` → `Old.txt`）**不算**撞名 —— 在 Windows 上
+    // 那本来就是同一个文件。这里要是在前端按字面拦掉，用户就永远改不了大小写。
+    const parentDir = getParentDirectory(entry.path);
+    const conflictError = getRenameConflictError(
+      directoryEntryNames(parentDir),
+      entry.name,
+      trimmedName,
+      parentDir,
+    );
+
+    if (conflictError) {
+      toast.custom(markRaw(ToastStatic), {
+        componentProps: {
+          data: {
+            title: t('notifications.failedToRenameItem'),
+            description: conflictError,
+          },
+        },
+      });
+      return false;
+    }
+
     try {
       const result = await invoke<FileOperationResult>('rename_item', {
         sourcePath: entry.path,
@@ -382,28 +437,22 @@ export function useDirEntryActions() {
       });
 
       if (result.success) {
-        toast.custom(markRaw(ToastStatic), {
-          componentProps: {
-            data: {
-              title: t('notifications.renamed'),
-              description: '',
-            },
-          },
-        });
+        const newPath = joinPath(parentDir, trimmedName);
 
-        const oldPath = entry.path;
-        const parentDir = getParentDirectory(oldPath);
-        const newPath = `${parentDir}${parentDir.endsWith('/') ? '' : '/'}${trimmedName}`;
+        // FORK-MODIFICATION 2026-11-29（移植上游 f5834c2b）：通知里显示旧名与新名，
+        // 并给出「撤销」。
+        showRenamedToast(entry.path, newPath);
 
-        workspacesStore.handlePathRenamed(oldPath, newPath);
-        userStatsStore.handlePathRenamed(oldPath, newPath);
-        userSettingsStore.handlePathRenamed(oldPath, newPath);
-        dirSizesStore.invalidate([entry.path]);
-        workspacesStore.handleDirectoryContentsChanged([parentDir]);
+        // 各处记着旧路径的账统一在这里搬（标签页、收藏、设置、目录大小、
+        // 条目数、链接元数据、剪贴板），父目录随后重读一遍。
+        await recordRenamedPath(entry.path, newPath);
 
         return true;
       }
       else {
+        // 落地失败时条目可能卡在「临时名」上（大小写改名的两步走只走完一步）——
+        // 后端会把「从哪挪到哪」写进 moved_paths，这里按改名处理。
+        await recordStrandedRename(result);
         toast.custom(markRaw(ToastStatic), {
           componentProps: {
             data: {

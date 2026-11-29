@@ -16,11 +16,15 @@ import {
 } from '@/modules/home/background-storage-keys';
 import { BUILTIN_NAVIGATOR_ICON_THEME_IDS } from '@/types/icon-theme';
 import { isInfusionBlendMode, normalizeInfusionBlendMode } from '@/utils/infusion-blend';
+// FORK-MODIFICATION 2026-11-29: 移植上游 #652 —— 自动预览的默认大小阈值。
+import { DEFAULT_AUTO_PREVIEW_MAX_SIZE_MB } from '@/modules/navigator/components/info-panel/utils/info-panel-preview-gate';
 
 export const USER_SETTINGS_SCHEMA_VERSION_KEY = '__schemaVersion';
 // FORK-MODIFICATION 2026-10-21：移植上游 feature/background-blend-modes 时由 32 提到 33
 // （上游那份是 26→27，我们 fork 的 schema 已经走到 32，版本号不能倒退也不能复用）。
-export const USER_SETTINGS_SCHEMA_VERSION = 33;
+// FORK-MODIFICATION 2026-11-29：移植上游 #577/#652 时由 33 提到 34
+// （信息面板可见性默认值 + 自动预览开关与阈值）。
+export const USER_SETTINGS_SCHEMA_VERSION = 34;
 
 /**
  * 搜索深度默认值，同时也是 `global-search` 索引与目录内递归搜索共用的层数上限。
@@ -553,6 +557,24 @@ async function migrateUserSettingsStep(storage: StorageAdapter, fromVersion: num
     await migrateInfusionBlendModes(storage);
   }
 
+  // FORK-MODIFICATION 2026-11-29: 移植上游 #577（记住信息面板可见性）与
+  // #652（自动预览开关与阈值）——
+  //
+  // 1) `navigator.infoPanel.show` 的默认值从 false 改成 true。
+  //    「缺失才写」：用户自己收起过面板（存量 false）一律保留，
+  //    只有从没做过选择的老用户才被写成 true —— 与运行时默认值同向。
+  // 2) 自动预览的文件类型开关（逐类型一条扁平键）与大小阈值。
+  //    同样是「缺失才写」，用户主动关掉的类型不会被升级冲回开启。
+  if (fromVersion === 33 && toVersion === 34) {
+    await setDefaultBooleanIfMissing(storage, 'navigator.infoPanel.show', true);
+    await setDefaultBooleanIfMissing(storage, 'navigator.infoPanel.autoPreviewFileTypes.image', true);
+    await setDefaultBooleanIfMissing(storage, 'navigator.infoPanel.autoPreviewFileTypes.video', true);
+    await setDefaultBooleanIfMissing(storage, 'navigator.infoPanel.autoPreviewFileTypes.audio', true);
+    await setDefaultBooleanIfMissing(storage, 'navigator.infoPanel.autoPreviewFileTypes.pdf', true);
+    await setDefaultBooleanIfMissing(storage, 'navigator.infoPanel.autoPreviewFileTypes.text', true);
+    await setDefaultNumberIfMissing(storage, 'navigator.infoPanel.autoPreviewMaxSizeMb', DEFAULT_AUTO_PREVIEW_MAX_SIZE_MB);
+  }
+
   if (fromVersion === 6 && toVersion === 7) {
     const appData = await appDataDir();
     const mediaDir = `${appData.replace(/\\/g, '/')}/user-data/media`.replace(/\/+/g, '/');
@@ -639,6 +661,19 @@ async function setDefaultEnumIfMissing<T extends string>(
   const existingValue = await storage.get<unknown>(key);
 
   if (typeof existingValue !== 'string' || !allowed.includes(existingValue as T)) {
+    await storage.set(key, defaultValue);
+  }
+}
+
+// FORK-MODIFICATION 2026-11-29: 移植上游 #652 —— 数值型默认值的「缺失才写」。
+async function setDefaultNumberIfMissing(
+  storage: StorageAdapter,
+  key: string,
+  defaultValue: number,
+) {
+  const existingValue = await storage.get<unknown>(key);
+
+  if (typeof existingValue !== 'number' || !Number.isFinite(existingValue)) {
     await storage.set(key, defaultValue);
   }
 }

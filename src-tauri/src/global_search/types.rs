@@ -89,6 +89,26 @@ pub struct GlobalSearchResultEntry {
     pub score: f32,
 }
 
+/// 一次**失败**扫描的完整现场。
+///
+/// 为什么单独存一份：`last_scan_*` 系列字段描述的是「上一轮扫描」——
+/// 下一轮成功会把它们整体覆盖掉，于是失败现场（错误文本、耗时、触发原因）
+/// 当场消失，用户看到的只剩「上次成功了」，失败这件事再也查不到
+/// （批次 82 交接文档 §五十九 第 10 节第 2 条记的就是这个缺陷）。
+///
+/// 这个字段的语义是「**最近一次失败**的扫描」：
+/// 失败时写入，**后续成功不会把它清掉**；
+/// 只有再来一次失败才会用新现场覆盖旧现场。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct GlobalSearchScanFailure {
+    pub error: Option<String>,
+    pub started_time: Option<u64>,
+    pub finished_time: Option<u64>,
+    pub duration_ms: Option<u64>,
+    pub mode: Option<GlobalSearchScanMode>,
+    pub reason: Option<GlobalSearchScanReason>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GlobalSearchStatus {
     pub is_scan_in_progress: bool,
@@ -104,6 +124,9 @@ pub struct GlobalSearchStatus {
     pub last_scan_duration_ms: Option<u64>,
     pub last_scan_indexed_item_count: Option<u64>,
     pub last_scan_error: Option<String>,
+    /// 最近一次**失败**扫描的现场 —— 后续成功扫描**不会**清掉它。
+    #[serde(default)]
+    pub last_failed_scan: Option<GlobalSearchScanFailure>,
     /// 上一轮扫描走的是全量还是增量。
     pub last_scan_mode: Option<GlobalSearchScanMode>,
     /// 增量通道是否就绪（活索引有效 + watcher 在跑 + 代次对得上）。

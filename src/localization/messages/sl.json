@@ -342,6 +342,21 @@
         "thumbnailSizeLarge": "Large",
         "thumbnailSizeXLarge": "Extra large"
       },
+      "defaultTerminal": {
+        "title": "Privzeti terminal",
+        "description": "Izberite, kateri terminal se odpre z Odpri v terminalu.",
+        "systemDefault": "Sistemski privzeti",
+        "custom": "Po meri",
+        "command": "Ukaz",
+        "commandPlaceholder": "Pot ali ukaz, na primer kitty",
+        "arguments": "Argumenti",
+        "argumentsPlaceholder": "--working-directory {placeholder}",
+        "argumentsHint": "Za pot mape uporabite {placeholder}. Pot se poda kot argument, ne prek lupine. Če ga izpustite, se terminal zažene v tej mapi.",
+        "notInstalled": "Ta terminal ni nameščen. Odpri v terminalu bo do takrat uporabil sistemski privzeti terminal.",
+        "commandNotFound": "Ukaz ni bil najden.",
+        "commandInvalid": "Ukaz terminala ni veljaven.",
+        "argumentsInvalid": "Argumenti imajo nezaključen narekovaj."
+      },
       "startupPage": {
         "title": "Stran ob zagonu",
         "description": "Izberite, katera stran naj se prikaže ob zagonu aplikacije.",
@@ -486,7 +501,13 @@
       "muteVideoPreviewByDefault": "Privzeto utišaj predogled videoposnetka",
       "muteVideoPreviewByDefaultDescription": "Samodejno utiša videoposnetke v predogledu info panela, da prepreči nepričakovano zvočno predvajanje med brskanjem po mapah.",
       "autoplayVideoPreview": "Samodejno predvajaj predogled videoposnetka",
-      "autoplayVideoPreviewDescription": "Začne predvajanje v predogledu info panela, ko izberete video datoteko."
+      "autoplayVideoPreviewDescription": "Začne predvajanje v predogledu info panela, ko izberete video datoteko.",
+      "autoPreviewFileTypes": "Samodejni predogled",
+      "autoPreviewFileTypesDescription": "Vrste datotek, katerih predogled se naloži takoj ob izbiri. Neoznačene vrste prikažejo gumb \"Naloži predogled\".",
+      "autoPreviewMaxSize": "Omejitev za velike datoteke",
+      "autoPreviewMaxSizeDescription": "Večji PDF-ji in slike v polni velikosti prikažejo gumb \"Naloži predogled\", namesto da se naložijo, zato izbira za preimenovanje ali premik ostane hitra.",
+      "autoPreviewSizeOption": "{size} MB",
+      "autoPreviewNoLimit": "Brez omejitve"
     },
     "addressBar": {
       "addressBarActions": "Dejanja naslovne vrstice",
@@ -989,6 +1010,7 @@
     "infoPanelPreview": "info, panel, preview, image, thumbnail, memory, original, video, mute, autoplay",
     "performance": "performance, memory, quick view, print, window, launch, preload",
     "fileView": "pogled datotek, kvadrat, izbira, povleci, seznam, mreža, razmiki, odmik, folder, folders, first, top, sort, sorting, order, ordering, list, files, file, directory, directories, group, grouping, view, precedence",
+    "defaultTerminal": "terminal, konzola, lupina, ukaz, privzeti, odpri v terminalu",
     "tabsWorkspaces": "zavihki, delovni prostori, zapri, zadnji zavihek, privzet zavihek",
     "defaultDirectory": "domov, locations, ta računalnik, pogoni, privzeta mapa, nov zavihek, pot po meri",
     "startupPage": "stran ob zagonu, zagon, odpri ob zagonu, domača stran, hitri dostop, navigator, zadnja stran, obnovi, stran",
@@ -1183,6 +1205,12 @@
     "createdNLinks": "Ustvarjenih 0 povezav | Ustvarjena 1 povezava | Ustvarjene {n} povezave | Ustvarjenih {n} povezav",
     "createdNOfNLinks": "Ustvarjenih {created} od {total} povezav",
     "linkCreationPartialFailureDescription": "{count} povezav ni uspelo. Prva napaka: {error}",
+    "storageRestoredFromBackup": "Shranjeni podatki so bili obnovljeni iz varnostne kopije",
+    "storageRestoredFromBackupDescription": "Nekateri shranjeni podatki so bili poškodovani. Obnovljeni so bili iz varnostne kopije, ustvarjene ob zadnjem zagonu aplikacije, zato nedavne spremembe morda manjkajo.",
+    "storageResetToDefaults": "Shranjeni podatki so bili ponastavljeni",
+    "storageResetToDefaultsDescription": "Nekateri shranjeni podatki so bili poškodovani in varnostna kopija ni bila na voljo, zato so bili ponastavljeni na privzete vrednosti.",
+    "undo": "Razveljavi",
+    "undoFailed": "Razveljavitev ni uspela",
     "deletingLargeBatch": "Deleting {count} items",
     "deletingLargeBatchDetail": "{files} files · {directories} folders · {size}"
   },
@@ -1315,7 +1343,19 @@
     "openInTerminal": "Odpri v terminalu",
     "noTerminalsFound": "Noben terminal ni bil najden",
     "holdModifierForAdmin": "Držite {modifier} za odprtje kot skrbnik",
-    "defaultLabel": "Privzeto"
+    "defaultLabel": "Privzeto",
+    "errorTitle": "Terminala ni bilo mogoče odpreti",
+    "openFailed": "Terminala ni bilo mogoče odpreti",
+    "noTerminalAvailable": "Ni razpoložljivega terminala",
+    "customCommandMissing": "Vnesite ukaz za terminal po meri",
+    "customCommandInvalid": "Ukaz terminala po meri ni veljaven",
+    "customArgumentsInvalid": "Argumenti terminala po meri imajo nezaključen narekovaj",
+    "customCommandNotFound": "Ukaz terminala po meri ni bil najden",
+    "selectedTerminalMissing": "Izbrani terminal ni nameščen",
+    "adminCancelled": "Skrbniška odobritev je bila preklicana.",
+    "adminUnavailable": "Tega terminala ni mogoče odpreti kot skrbnik.",
+    "directoryNotFound": "Mapa ni bila najdena: {path}",
+    "openedSystemDefault": "Namesto tega je bil odprt sistemski privzeti terminal."
   },
   "conflict": "Spor",
   "conflictDialog": {
@@ -1382,6 +1422,9 @@
     "videos": "Videi",
     "video": "Video",
     "pdfPreviewFrameTitle": "Predogled PDF",
+    "infoPanelLoadPreview": "Naloži predogled",
+    "infoPanelPreviewDisabled": "Samodejni predogled je za to vrsto datoteke izklopljen",
+    "infoPanelPreviewTooLarge": "Velika datoteka ({size}). Predogled se ne naloži samodejno",
     "otherFiles": "Drugi datoteki",
     "itemCount": "{count} predmetov",
     "itemCountShort": "{count} pr.",

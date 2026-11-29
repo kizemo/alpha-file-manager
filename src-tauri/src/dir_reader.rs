@@ -24,6 +24,7 @@ pub use types::{
 };
 
 pub use commands::*;
+pub(crate) use path_volume::path_is_on_network_volume;
 
 /// FORK-MODIFICATION 2026-11-19：shell namespace 路径判定（`system_icons.rs` 要用）。
 pub(crate) use shell_namespace::{is_shell_namespace_path, shell_item_thumbnail_rgba};

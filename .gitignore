@@ -80,3 +80,6 @@ src-tauri/installer/embed-kill-script.mjs.parts.json
 # (graph.json / GRAPH_REPORT.md / graph.html). It is a derived artifact, fully
 # regenerable with one command and zero API cost, so it never belongs in git.
 graphify-out/
+
+# relay runtime residue (stale lock markers)
+docs/relay/.relay.lock.stale.*

@@ -66,6 +66,7 @@ pub(super) static GLOBAL_SEARCH_STATE: Lazy<Arc<RwLock<GlobalSearchState>>> = La
             last_scan_duration_ms: None,
             last_scan_indexed_item_count: None,
             last_scan_error: None,
+            last_failed_scan: None,
             last_scan_mode: None,
             incremental_ready: false,
             incremental_watcher_generation: 0,

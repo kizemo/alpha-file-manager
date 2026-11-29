@@ -53,6 +53,8 @@ import {
   consumeNavigatorLayoutResetPending,
   useInfoPanelLayout,
 } from '@/modules/navigator/components/info-panel/composables/use-info-panel-layout';
+// FORK-MODIFICATION 2026-11-29: 移植上游 #577 —— 记住信息面板的可见性。
+import { useInfoPanelVisibility } from '@/modules/navigator/components/info-panel/composables/use-info-panel-visibility';
 import { NavigatorToolbarActions } from '@/modules/navigator/components/navigator-toolbar-actions';
 import CompareSyncDialog from '@/modules/navigator/components/compare-sync/compare-sync-dialog.vue';
 import { ClipboardToolbar } from '@/modules/navigator/components/clipboard-toolbar';
@@ -230,8 +232,37 @@ const {
   requestLayoutReset,
 } = useInfoPanelLayout();
 
-const showInfoPanel = ref(true);
-const infoPanelSlideVisible = ref(true);
+// FORK-MODIFICATION 2026-11-29: 移植上游 #577 —— 面板可见性改由
+// useInfoPanelVisibility 统一管（与持久化的 navigator.infoPanel.show 同步），
+// 本地不再各自维护 showInfoPanel / infoPanelSlideVisible。
+const isSmallScreen = useIsSmallScreen();
+const {
+  showInfoPanel,
+  infoPanelSlideVisible,
+  handleToggleInfoPanel,
+} = useInfoPanelVisibility({
+  isSmallScreen,
+  showInfoPanelAnimated,
+  hideInfoPanelAnimated,
+  isInfoPanelVisibilityAnimating,
+});
+const infoPanelDefaultSize = ref(showInfoPanel.value ? infoPanelWidthDefault.value : 0);
+
+function syncInfoPanelDefaultSize() {
+  infoPanelDefaultSize.value = showInfoPanel.value ? infoPanelWidthDefault.value : 0;
+}
+
+watch(infoPanelLayoutSizingKey, () => {
+  syncInfoPanelDefaultSize();
+}, { flush: 'sync' });
+
+watch(isSmallScreen, (smallScreen) => {
+  if (smallScreen) {
+    return;
+  }
+
+  syncInfoPanelDefaultSize();
+}, { flush: 'sync' });
 
 const mainPanelMinSize = computed(() => {
   return showInfoPanel.value || isInfoPanelVisibilityAnimating.value
@@ -261,7 +292,6 @@ const currentDirEntry = ref<DirEntry | null>(
   getDirectoryDirEntryFromTab(workspacesStore.currentTab),
 );
 const activeTabId = ref<string | null>(null);
-const isSmallScreen = useIsSmallScreen();
 
 // FORK-MODIFICATION 2026-10-19（缺陷修复）：原来「分屏下把当前格的路径同步进
 // 目录树 store」这条 watch 就写在这里，引用了**下面 57 行**才声明的 `isSplitView`，
@@ -801,24 +831,6 @@ function handlePaneNavigation(path: string, tabId: string) {
       // 宁可不同步，也不要把错误甩到用户脸上。
       pendingLinkedTarget = null;
     });
-}
-
-async function handleToggleInfoPanel() {
-  if (isSmallScreen.value) {
-    showInfoPanel.value = !showInfoPanel.value;
-    return;
-  }
-
-  if (showInfoPanel.value) {
-    infoPanelSlideVisible.value = false;
-    await hideInfoPanelAnimated();
-    showInfoPanel.value = false;
-    return;
-  }
-
-  infoPanelSlideVisible.value = true;
-  showInfoPanel.value = true;
-  await showInfoPanelAnimated();
 }
 
 function activateTabPane(tabId: string) {
@@ -1468,10 +1480,8 @@ async function openTerminalWithOptions(asAdmin: boolean) {
     return;
   }
 
-  const defaultTerminal = terminalsStore.terminals[0];
-  if (!defaultTerminal) return;
-
-  await terminalsStore.openTerminal(actionContext.actionDirectoryPath, defaultTerminal.id, asAdmin);
+  // 上游 #578（a7e7d05a）：改走用户配置的默认终端，custom 模式失败时自动回退。
+  await terminalsStore.openConfiguredTerminal(actionContext.actionDirectoryPath, asAdmin);
 }
 
 async function handleOpenNewTabShortcut() {
@@ -1739,17 +1749,6 @@ function registerShortcutHandlers() {
   });
 }
 
-watch(isInfoPanelVisibilityAnimating, (isAnimating, wasAnimating) => {
-  if (!isAnimating && wasAnimating && showInfoPanel.value) {
-    infoPanelSlideVisible.value = true;
-    return;
-  }
-
-  if (!isAnimating && !showInfoPanel.value) {
-    infoPanelSlideVisible.value = false;
-  }
-});
-
 onMounted(async () => {
   registerShortcutHandlers();
   dirSizesStore.recoverActiveCalculations();
@@ -1980,7 +1979,7 @@ onUnmounted(() => {
         <ResizablePanel
           :ref="setInfoPanelWidthPanelRef"
           :order="2"
-          :default-size="infoPanelWidthDefault"
+          :default-size="infoPanelDefaultSize"
           collapsible
           :collapsed-size="0"
           size-unit="px"

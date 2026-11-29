@@ -1,0 +1,9 @@
+{
+  "bump_current_stage": true,
+  "next_session_id": "mvs_f0c01566043d4704b44276c1d2a586e5",
+  "notes_append": [
+    "Stage 2 (batch 85 = upstream #577 + #652 + #575) is closed: status=running, current_stage moves 2 -> 3, stage row id 2 is marked done. The next link was created with the built-in session_create tool (agent_name me, title relay-03of09-batch86-upstream-654, workspace_dir F:\\soft\\00selfmade\\filemanager\\sigma-file-manager, model minimax/MiniMax-M3, content = the full text of docs\\relay\\next-relay-prompt.txt regenerated for stage 3) and its session id is mvs_f0c01566043d4704b44276c1d2a586e5; the chain lock is transferred to it with relay-lock.ps1 -Action adopt. Stage 3 = batch 86 = upstream #654 (extension side-panel page sandbox + restricted embed network access), plan section 3.2; its stage row (id 3) is registered in this ledger with the acceptance criteria.",
+    "Note for the later links: the whole docs/relay/ directory is UNTRACKED in git (only docs/relay/PARENT-STATUS.md is tracked). So git status always lists docs/relay/*.md and *.json as untracked additions. The ledger and the stage documents are the state machine here, not git; do not count the docs/relay entries as product write set items and do not try to commit them.",
+    "Stage 2 conclusion document is docs/relay/stage-2-inventory.md (19618 bytes before the final sha insert). Its sections cover the write set boundary (PRODUCT_ADDED 44, REMOVED 0, STATUS_CHANGED 0), the gates (ts exit 0, vitest 349 files / 3785 tests, eslint 0/0 over 27 changed files, cargo test --lib 1786 passed with zero Rust changes in this batch), the discrimination run (VERDICT PASS) and the honest boundaries (no exe and no real-machine UI acceptance; the stored default navigator.infoPanel.show was flipped false -> true to match the AFM runtime initial ref(true) and that user visible default was never confirmed on a real machine)."
+  ]
+}

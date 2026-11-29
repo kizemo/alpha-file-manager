@@ -28,12 +28,14 @@ export interface DashboardSizedItem {
 
 export function useDashboardItemSizes(items: Ref<readonly DashboardSizedItem[]>) {
   const dirSizesStore = useDirSizesStore();
+  const directorySizeWatch = dirSizesStore.createDirectorySizeWatch();
   const fileSizes = ref(new Map<string, number | null>());
   const pendingFilePaths = new Set<string>();
   let isDisposed = false;
 
   onUnmounted(() => {
     isDisposed = true;
+    directorySizeWatch.stop();
   });
 
   const sizeLabels = computed(() => {
@@ -45,7 +47,21 @@ export function useDashboardItemSizes(items: Ref<readonly DashboardSizedItem[]>)
         continue;
       }
 
-      labels.set(item.path, formatDashboardDirectorySize(dirSizesStore.sizes.get(item.path)));
+      // 650 新增 Partial（超时部分结果）：控制器裁决（stage 8）在边界把 Partial
+      // 折算为 Complete，显示部分累计 size；仪表盘不显示 Partial 提示，
+      // AFM fork 格式化器与 NaN 守卫保持原样（utils/dashboard-item-size.ts 不动）。
+      const sizeInfo = dirSizesStore.sizes.get(item.path);
+      labels.set(
+        item.path,
+        formatDashboardDirectorySize(
+          sizeInfo
+            ? {
+                status: sizeInfo.status === 'Partial' ? 'Complete' : sizeInfo.status,
+                size: sizeInfo.size,
+              }
+            : undefined,
+        ),
+      );
     }
 
     return labels;
@@ -78,12 +94,7 @@ export function useDashboardItemSizes(items: Ref<readonly DashboardSizedItem[]>)
   }
 
   function requestFolderSizes(folderPaths: readonly string[]) {
-    if (folderPaths.length === 0) {
-      return;
-    }
-
-    const limitedFolderPaths = folderPaths.slice(0, DIR_SIZE_CONSTANTS.BATCH_LIMIT);
-    dirSizesStore.requestSizesBatch(limitedFolderPaths).catch(() => undefined);
+    directorySizeWatch.sync(folderPaths.slice(0, DIR_SIZE_CONSTANTS.BATCH_LIMIT));
   }
 
   watch(items, (nextItems) => {

@@ -20,10 +20,45 @@ type GlobalSearchDriveScanError = {
   message: string;
 };
 
+/**
+ * 全局搜索「结果条数上限」的**取值口**夹取。
+ *
+ * 口径来源：`SEARCH_CONSTANTS.MIN_RESULT_LIMIT / MAX_RESULT_LIMIT`（10 / 500）——
+ * 与设置面板（`modules/settings/ui/categories/search/global-search.vue` L284）
+ * 和全局搜索页（`modules/global-search/global-search-view.vue` L78）
+ * 写回时用的是同一组数字，不新增第二套口径。
+ *
+ * 为什么写回侧夹过还要在这里再夹一次：写回夹取只在**用户改设置**时触发，
+ * 而 `resultLimit` 是**持久化字段** —— 老版本写进去的值、手改过的配置文件、
+ * 别的客户端写进去的值，都能绕过写回侧直接进 store。批次 72 实测的就是
+ * 这条路：limit=2000 时后端按 2000 取，界面渲染约 2N 条（3988 行）。
+ */
+function clampGlobalSearchResultLimit(value: unknown): number {
+  const numeric = Math.floor(Number(value));
+
+  if (!Number.isFinite(numeric)) {
+    return SEARCH_CONSTANTS.DEFAULT_RESULT_LIMIT;
+  }
+
+  return Math.max(
+    SEARCH_CONSTANTS.MIN_RESULT_LIMIT,
+    Math.min(SEARCH_CONSTANTS.MAX_RESULT_LIMIT, numeric),
+  );
+}
+
 export type GlobalSearchScanReason = 'manual' | 'startup' | 'idle' | 'driveChange' | 'settingsChange';
 export type GlobalSearchScanMode = 'full' | 'incremental';
 export type GlobalSearchScanPhase = 'idle' | 'scanning' | 'canceling' | 'committing';
 export type GlobalSearchScanOutcome = 'completed' | 'canceled' | 'failed';
+
+type GlobalSearchScanFailure = {
+  error: string | null;
+  started_time: number | null;
+  finished_time: number | null;
+  duration_ms: number | null;
+  mode: GlobalSearchScanMode | null;
+  reason: GlobalSearchScanReason | null;
+};
 
 type GlobalSearchStatus = {
   is_scan_in_progress: boolean;
@@ -39,6 +74,13 @@ type GlobalSearchStatus = {
   last_scan_duration_ms: number | null;
   last_scan_indexed_item_count: number | null;
   last_scan_error: string | null;
+  /**
+   * 最近一次**失败**扫描的现场 —— 后续成功扫描**不会**清掉它。
+   *
+   * 后端一直会把这个字段原样带回来，所以前端只要照收就行，
+   * **不要**在看到成功结果时主动清零（那正是批次 82 记的老缺陷）。
+   */
+  last_failed_scan?: GlobalSearchScanFailure | null;
   last_scan_mode?: GlobalSearchScanMode | null;
   incremental_ready?: boolean;
   incremental_watcher_generation?: number;
@@ -87,6 +129,7 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
   const lastScanDurationMs = ref<number | null>(null);
   const lastScanIndexedItemCount = ref<number | null>(null);
   const lastScanError = ref<string | null>(null);
+  const lastFailedScan = ref<GlobalSearchScanFailure | null>(null);
   const lastScanMode = ref<GlobalSearchScanMode | null>(null);
   const incrementalReady = ref(false);
   const incrementalWatcherGeneration = ref(0);
@@ -197,6 +240,9 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
     lastScanDurationMs.value = status.last_scan_duration_ms ?? null;
     lastScanIndexedItemCount.value = status.last_scan_indexed_item_count ?? null;
     lastScanError.value = status.last_scan_error ?? null;
+    // 失败现场照单全收：后端保证了「成功轮次不会清掉它」，
+    // 前端也**不许**在这里主动清零。
+    lastFailedScan.value = status.last_failed_scan ?? null;
     lastScanMode.value = status.last_scan_mode ?? null;
     incrementalReady.value = status.incremental_ready ?? false;
     incrementalWatcherGeneration.value = status.incremental_watcher_generation ?? 0;
@@ -384,8 +430,11 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
 
     try {
       const settings = userSettingsStore.userSettings.globalSearch;
+      const limit = clampGlobalSearchResultLimit(
+        settings.resultLimit ?? SEARCH_CONSTANTS.DEFAULT_RESULT_LIMIT,
+      );
       const queryOptions = {
-        limit: settings.resultLimit ?? SEARCH_CONSTANTS.DEFAULT_RESULT_LIMIT,
+        limit,
         include_files: true,
         include_directories: true,
         exact_match: settings.exactMatch ?? false,
@@ -430,7 +479,23 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
 
       const mergedResults = mergeAndDeduplicateResults(indexedResults, priorityResults);
 
-      results.value = mergedResults.map(item => markRaw({
+      // FORK-MODIFICATION 2026-11-27（批次 75 · 口径 B）：
+      // 「结果条数上限 = N」必须真的只给 N 条。
+      //
+      // 改这一行之前：索引路与优先路径路各自按 limit = N 取 N 条，
+      // 合并去重后**没有再按 N 截断** ⇒ 界面实际渲染约 2N 条
+      // （批次 72 实测：limit 50 → 100 行、500 → 994 行、2000 → 3988 行），
+      // 而界面自己报「找到 100 / 994 / 3988 项」—— 设置承诺 N 条，
+      // 实际给的是约 2N 条，这是**明确的口径不符**，不是性能问题。
+      //
+      // 修法：合并 + 按 score 降序排完之后，再按 limit 截断到 N 条。
+      // 排序语义一个字不改（仍是 score 降序；优先路径命中与索引命中在
+      // 同一次排序里比大小），只是不再多给。
+      const clampedResults = mergedResults.length > limit
+        ? mergedResults.slice(0, limit)
+        : mergedResults;
+
+      results.value = clampedResults.map(item => markRaw({
         name: item.name,
         ext: item.ext ?? null,
         path: item.path,
@@ -711,6 +776,7 @@ export const useGlobalSearchStore = defineStore('globalSearch', () => {
     lastScanDurationMs,
     lastScanIndexedItemCount,
     lastScanError,
+    lastFailedScan,
     lastScanMode,
     incrementalReady,
     incrementalWatcherGeneration,

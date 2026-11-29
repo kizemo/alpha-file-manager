@@ -1,0 +1,361 @@
+You are relay stage 9 (the final stage) of an unattended relay chain in this repository.
+
+WORKSPACE: F:\soft\00selfmade\filemanager\sigma-file-manager (absolute path, backslashes). Work only inside it.
+
+READ FIRST (full paths, read in this order):
+1. F:\soft\00selfmade\filemanager\sigma-file-manager\docs\relay.json            (state machine truth)
+2. F:\soft\00selfmade\filemanager\sigma-file-manager\docs\AGENT-RELAY.md        (protocol)
+3. F:\soft\00selfmade\filemanager\sigma-file-manager\docs\RELAY-ADAPTATION.md   (project adjudication)
+4. F:\soft\00selfmade\filemanager\sigma-file-manager\docs\plan-2026-11-28-batch83-upstream-inventory.md                   (source of truth for the target batch)
+5. F:\soft\00selfmade\filemanager\sigma-file-manager\docs\relay\stage-8-inventory.md  (previous link's conclusion, read it before you plan)
+6. F:\soft\00selfmade\filemanager\sigma-file-manager\docs\relay\start-relay.ps1 (this launcher, for the next stage)
+7. F:\soft\00selfmade\filemanager\sigma-file-manager\docs\relay\relay-lock.ps1  (lock protocol)
+8. F:\soft\00selfmade\filemanager\sigma-file-manager\docs\relay\relay-ledger.ps1 (ledger write gate)
+
+TARGET: batch84-92 upstream port
+
+STAGE PLAN:
+1. batch84 upstream-658-659;2. batch85 upstream-577-652-575;3. batch86 upstream-654;4. batch87 upstream-580;5. batch88 upstream-649-and-batch82-state-overwrite;6. batch89 upstream-662-and-notification-path;7. batch90 upstream-660;8. batch91 upstream-579-650-653;9. batch92 upstream-578-and-34ca059c
+
+YOUR STAGE: stage 9 = batch 92 = upstream #578 (commit a7e7d05a) + commit 34ca059c, the optional default terminal (choose the shell that the "Open in Terminal" submenu launches). This is the LAST stage of the chain.
+
+Plan section 3.6 of docs\plan-2026-11-28-batch83-upstream-inventory.md is the source of truth (batch table row 92 says: optional default terminal, medium-to-high risk, it introduces a command-execution surface, do a threat model before scheduling).
+
+Upstream shape: #578 adds an optional default terminal. New files: src\utils\default-terminal.ts (~245 lines: createDefaultTerminalSettings / normalizeTerminalProgram / splitTerminalArguments / buildCustomTerminalLaunch / resolveTerminalLaunch, TERMINAL_DIRECTORY_PLACEHOLDER='{directory}'), src-tauri\src\terminal\custom.rs (~527 lines: prepare_custom_terminal_launch / start_in_user_session / contains_control_character / windows_custom_command_line / escape_cmd_percent), a settings UI default-terminal.vue (~313 lines), and types.rs gains TerminalErrorCode / OpenTerminalResult.allow_fallback / errorCode. Then 34ca059c collapses the "Open in Terminal" action into a single submenu.
+
+AFM today: src-tauri\src\terminal\ has only jsonc.rs / linux.rs / macos.rs / mod.rs / types.rs / windows.rs - there is NO custom.rs; terminals.ts only carries icon / isDefault. The batch 85 work already landed src\utils\expand-leading-tilde.ts (#575), so the expandLeadingTilde dependency of #578 is satisfied - verify that on disk before planning. Audit the current terminal code and the "Open in Terminal" menu before planning.
+
+Risk MEDIUM-HIGH: this introduces an arbitrary command-execution surface, and the upstream threat model was NOT ported with the code. AFM must do its own input validation and escaping - do not copy upstream blindly. Effort LARGE (4 to 6 days). Do a threat model of the command-execution surface first, decide the validation/escaping strategy, and write that decision into docs\relay\stage-9-inventory.md.
+
+Acceptance for this stage is in the ledger (docs\relay.json, stages[id=9]); every criterion needs discriminating power - a good sample and a bad sample, and a mutation per protected behaviour that turns exactly one NAMED test red. Because this is the LAST stage, when it passes you close the chain with set_status=done - there is no stage 10.
+
+RULES:
+- Validate docs\relay.json before touching anything: status must be running, current_stage must equal your stage, current_stage must not exceed max_stages. If any check fails, commit status=blocked through the ledger gate (see RULES), explain what is missing, and stop.
+- Exactly one stage per session. A stage owns a declared write set; the controller never edits product code directly, dispatch a worker sub-session for code changes and state the single allowed write set in the dispatch brief.
+- Session naming: this link is relay-09of09, the LAST link of the chain (max_stages=9); there is no next stage to name or spawn. Keep the relay- prefix, the zero padded ordinal and the chain length intact: the session list is how a human reads the chain order.
+- Never pass an effort field to session_create (the schema has no such field).
+- Concurrency: the lock file docs\relay\.relay.lock is owned by you. Call relay-lock.ps1 -Action renew every few turns. Do not create a second chain while the ledger has an in_progress stage.
+- Ledger writes go through the gate docs\relay\relay-ledger.ps1, never by hand. Recipe: (1) run pwsh -NoProfile -File docs\relay\relay-ledger.ps1 -Action status and read sha256 from its LEDGER_STATE line. (2) Write an ASCII JSON patch file under docs\relay\ using only append-only intent: stage_done, stage_fields, append_stage, sessions_append, notes_append, ledger_docs_append, blocked_on_append, set_status, bump_current_stage, next_session_id. (3) Validate it with -DryRun on the same command. (4) Commit it with -Action commit and that same sha256. A stale sha means the ledger moved under you: re-read status, rebuild the patch, retry once. Exit codes: 0 committed, 2 bad argument, 3 refused (CAS conflict or rule violation), 4 lock timeout, 5 unreadable patch. status=running is reserved for the human who starts the chain. If the gate refuses and you cannot satisfy it, stop and report rather than editing the ledger directly.
+- Git write operations (commit, push, tag, stash, checkout) are a human checkpoint: never perform them, stop and report instead.
+- Write intermediate artifacts to files. Keep the conversation to pointers and conclusions. Do not fabricate acceptance evidence.
+- On completion: write docs\relay\stage-9-inventory.md, then commit that hand-off through the ledger gate (recipe above; it re-reads what it wrote and refuses to rewrite entries you did not create). This is the LAST link (relay-09of09, max_stages=9): there is NO stage 10. Close the chain with set_status=done and release the lock - do NOT session_create a next stage and do NOT call relay-lock.ps1 -Action adopt.
+- If the chain must stop: commit status=blocked with what is missing through the ledger gate (blocked_on_append plus set_status=blocked and an empty next_session_id), release the lock with relay-lock.ps1 -Action release, and explain in the final reply. Never start a next session in that case.
+The gate holds its own lock docs\relay\.ledger.lock, separate from the chain lock, so a ledger write cannot interleave with another writer.
+
+CONTEXT (added by the chain initiator on 2026-11-28; keep it when you regenerate next-relay-prompt.txt):
+
+- YOUR STAGE NUMBER: read docs\relay.json FIRST. Your stage number = current_stage. The sentence
+  "You are relay stage N" in the prompt is a template default; ignore it. Take your stage title from
+  the STAGE PLAN list by your stage number. The ledger, not the prompt text, is the state machine truth.
+- LEDGER HISTORY: the previous chain (batch 73) ended blocked with explicit user approval and was
+  archived byte-identically at docs\relay\archive\relay-2026-11-27-batch73-blocked.json
+  (sha256 E78B45E66932B0597D67B0267BA25F36AEEEEEF94F3E0FEB53E80EEABFBFE1C4, 12716 bytes).
+  The live docs\relay.json is a NEW chain bootstrapped for batches 84-92 (max_stages=9).
+  Record this archive fact in the ledger notes through the gate (notes_append) so later links see it.
+- THE WORK: batches 84-92 are the upstream sigma-file-manager porting plan in
+  docs\plan-2026-11-28-batch83-upstream-inventory.md (section 8 = batch table; read the whole plan,
+  plus AGENTS.md house rules, before touching code). Judge ported work ONLY with
+  node scripts\audit-upstream-port.mjs (>=90% landed / 60-90% manual review / <60% behind, code-only
+  as the second metric). Do not use git cherry and do not use GitHub compare file counts.
+- BUILD AND ACCEPTANCE: real-machine acceptance must use a packaged exe (npm run tauri:build);
+  tauri dev UI conclusions are void. Pin the Rust toolchain to 1.90.0-x86_64-pc-windows-msvc (cargo
+  is not on PATH; .superpowers\sdd\b63-build.cmd has the vcvars64 + rustup injection recipe). Put
+  build logs and evidence under .superpowers\sdd\<batchN>\; keep chat to pointers and conclusions.
+  Destructive acceptance targets must be self-made fixtures (never %TEMP%, which the ignore rules
+  prune); a judgment criterion needs discriminating power: run it once on a good sample and once on
+  a bad sample, and 0 hits is never proof that it works.
+- SPAWN RECIPE FOR THE NEXT LINK (MCode runtime): use the built-in session_create tool, NOT
+  sessions_spawn. Pass only agent_name ("me"), title ("relay-<NN>of09-<short stage title>"),
+  workspace_dir ("F:\soft\00selfmade\filemanager\sigma-file-manager", backslashes), model
+  (RELAY-ADAPTATION.md section 5 preferred model), content (the full text of
+  docs\relay\next-relay-prompt.txt). Never pass effort / defer_first_turn / parent_session_id. Then
+  run docs\relay\relay-lock.ps1 -Action adopt -SessionId <new session id>.
+- HUMAN CHECKPOINTS (stop the chain with status=blocked through the gate and do not continue):
+  git commit / push / tag / stash / checkout, releasing or distributing artifacts, deleting or
+  overwriting user data, changing user-level hooks or provider config, paid / quota / account
+  decisions, ambiguous or contradictory acceptance criteria, write-set conflicts.
+  The working tree already carries 43 uncommitted files from batches 74-82: do not commit them.
+
+STAGE 1 OUTCOME (batch 84 = upstream #658 + #659), written by relay-01of09:
+
+- Conclusion document: docs\relay\stage-1-inventory.md (read it, it is the authoritative stage 1 record).
+- Evidence directory: .superpowers\sdd\b84\ (upstream-658.diff, upstream-659.diff, cargo-test.log,
+  vitest-full.log, vitest-disc-revert.log, cargo-disc-revert.log, discriminate.cjs, *.bak backups).
+- Write set actually touched (exactly these 8 product files):
+  src-tauri\src\archive\extract.rs, src-tauri\src\archive\mod.rs, src-tauri\src\extensions\archives.rs,
+  src-tauri\src\utils.rs, src-tauri\src\file_operations.rs, src\utils\normalize-path.ts,
+  src\utils\__tests__\normalize-path.test.ts, src\main.ts.
+- Gates (post-restore re-run, final values): npm run ts = TS_EXIT=0; eslint on the 3 changed
+  frontend files = 0 problems (eslint-changed.log, exit 0, empty output); cargo test --lib =
+  1786 passed / 0 failed / 5 ignored (cargo-test-postrestore2.log); vitest = 344 files /
+  3718 tests passed (vitest-postrestore2.log).
+- Discrimination: reverting the fix turned exactly 3 Rust tests red
+  (archive::extract::tests::extraction_keeps_folders_when_top_level_folders_differ,
+   archive::extract::tests::extraction_keeps_folders_when_archive_has_several_top_level_items,
+   extensions::archives::tests::tar_extraction_keeps_folders_when_archive_has_several_top_level_items)
+  and 1 frontend test red (normalizePath on Linux and macOS > keeps a backslash in a file name),
+  while the Windows positive controls stayed green. Logs: cargo-disc-revert.log, vitest-disc-revert.log.
+- NO tauri:build and no exe were produced for batch 84: the conclusion rests on unit level evidence,
+  so "needs a real machine" was not met. Do the same only if you can justify it.
+- NO git write operation was performed; the working tree still carries the batches 74-82 leftovers.
+
+STAGE 2 OUTCOME (batch 85 = upstream #577 + #652 + #575), written by relay-02of09:
+
+- Conclusion document: docs\relay\stage-2-inventory.md (read it, it is the authoritative stage 2 record).
+- Evidence directory: .superpowers\sdd\b85\ (upstream-577.diff 24963 B, upstream-652.diff 72727 B,
+  upstream-575.diff 64764 B, upstream-stats.txt, git-status-before.txt, git-status-final.txt,
+  audit-write-set.mjs + audit-write-set.txt, discriminate.mjs + discriminate.txt + disc-*.log,
+  eslint-api.mjs + eslint-changed.log, gate-frontend.cmd + gate-ts.log + gate-vitest.log,
+  cargo-test.log, verify-locale.cjs + verify-locale.log, bak\ and fixed-backup\ trees).
+- Write set actually touched: 44 product files = 9 new source files + 5 new test files +
+  18 modified files + the 17 locale packs (src\localization\messages\*.json, +19 lines each).
+  Baseline git-status-before.txt had 64 non-empty lines, git-status-final.txt has 108.
+- Gates (read from disk): npm run ts = exit 0 (gate-ts.log); vitest full suite = 349 files /
+  3785 tests passed, exit 0 (gate-vitest.log, 13306 B); eslint via the Node API on all 27 changed
+  .ts/.vue files = 0 errors / 0 warnings (eslint-changed.log); cargo test --lib = 1786 passed /
+  0 failed / 5 ignored (cargo-test.log, 163681 B) - this stage changed ZERO Rust files
+  (audit-write-set.txt: RUST_CHANGED_COUNT 0), so the Rust gate still holds for the terminal state.
+- Discrimination: surgically reverting the three new modules (keeping their exports so imports
+  still resolve) turned 3 test files red - 14 failed | 13 passed of 27, exit 1 (disc-bad.log) -
+  while the good sample was 3 files / 27 tests green, exit 0 (disc-good.log); after restoring the
+  bytes (sha256 identical for all three files, RESIDUE_COUNT 0) the suite was green again
+  (disc-restored.log). Verdict: PASS (discriminate.txt).
+- Locale consistency: verify-locale.cjs re-run by the controller: all 17 packs print OK and
+  "ALL PACKS MATCH UPSTREAM" (verify-locale.log). npm run sync-i18n was deliberately NOT run
+  (it could overwrite unrelated keys).
+- NO tauri:build and no exe were produced for batch 85: the batch is pure frontend and the
+  conclusion rests on unit level evidence, so "needs a real machine" was not met. Do the same only
+  if you can justify it. One caveat is written down in stage-2-inventory.md section 7: the stored
+  default navigator.infoPanel.show was flipped false -> true to match the AFM runtime initial
+  ref(true); that user visible default was never confirmed on a real machine.
+- NO git write operation was performed; the working tree still carries the batches 74-82 leftovers.
+
+STAGE 3 OUTCOME (batch 86 = upstream #654), written by relay-03of09:
+
+- Conclusion document: docs\relay\stage-3-inventory.md (read it, it is the authoritative stage 3 record).
+- Evidence directory: .superpowers\sdd\b86\ (upstream-654.diff 18009 B, upstream-654-stat.txt,
+  upstream-extension-frame-policy.ts 2725 B, upstream-extension-frame-policy.test.ts 3836 B,
+  upstream-extension-page.test.ts 3378 B, upstream-extension-page.vue 3668 B,
+  upstream-extension-embed.vue 8872 B, git-status-before.txt, cargo-test.log 163681 B,
+  vitest-full.log 13329 B, eslint-api.mjs + eslint-changed.log,
+  audit-write-set.mjs + audit-write-set.txt, discriminate.mjs + discriminate.txt + disc-*.log,
+  gate-cargo.cmd, worker-report.md, worker-vitest.log).
+- Write set actually touched: exactly 6 product files, all frontend -
+  src\modules\extensions\runtime\extension-frame-policy.ts (NEW),
+  src\modules\extensions\runtime\__tests__\extension-frame-policy.test.ts (NEW),
+  src\modules\extensions\pages\extension-page.test.ts (NEW),
+  src\modules\extensions\pages\extension-page.vue,
+  src\modules\extensions\components\extension-embed.vue,
+  src\modules\extensions\runtime\sandboxed-worker.ts.
+  vitest.config.ts was inside the declared write set but needed no change (jsdom was already set).
+  Baseline git-status-before.txt had 111 non-empty lines; the terminal tree has 117,
+  ADDED_TOTAL 6 / PRODUCT_ADDED 6 / REMOVED 0 / STATUS_CHANGED 0 / VIOLATION_COUNT 0.
+- Gates (read from disk): npm run ts = exit 0; eslint via the Node API on the 7 declared files =
+  0 errors / 0 warnings / 0 problems (eslint-changed.log); vitest full suite = 351 files /
+  3812 tests passed, exit 0, 99.53s (vitest-full.log); cargo test --lib = 1786 passed /
+  0 failed / 5 ignored (cargo-test.log) - this stage changed ZERO Rust files
+  (audit-write-set.txt: RUST_CHANGED_COUNT 0), so the Rust gate still holds for the terminal state.
+- Discrimination: VERDICT PASS (discriminate.txt). Good sample 2 files / 26 tests green exit 0;
+  removing the :sandbox binding turned 2 tests red (exit 1); making isAllowedRemotePageUrl always
+  true turned exactly 1 test red (exit 1); after restoring the bytes (sha256 identical,
+  RESIDUE_COUNT 0) the suite was green again. The criterion reads the real DOM attribute and
+  carries a control iframe created with document.createElement('iframe') that has no sandbox.
+- Port fidelity: extension-frame-policy.ts and its test are byte identical to the upstream copies
+  ignoring line endings (POLICY_SAME_IGNORING_EOL / POLICY_TEST_SAME_IGNORING_EOL both true).
+- Extension regression: the full vitest suite covers the extension chain (sandboxed-worker,
+  builtin-commands) and is green; both in-repo extensions (kizemo.focus-sync, kizemo.git) do NOT
+  register a sidebar page, so upstream's removal of the asset:// fallback has no in-repo dependency.
+- NO tauri:build and no exe were produced for batch 86: the batch is pure frontend and the
+  conclusion rests on unit level evidence, so "needs a real machine" was not met. Do the same only
+  if you can justify it. Honest boundaries are in stage-3-inventory.md section 5.3: the CSP
+  narrowing of local sidebar pages (default-src 'none') and the removal of the asset fallback were
+  never observed on a real machine.
+- NO git write operation was performed; the working tree still carries the batches 74-82 leftovers.
+
+STAGE 4 OUTCOME (batch 87 = upstream #580), written by relay-04of09:
+
+- Conclusion document: docs\relay\stage-4-inventory.md (read it, it is the authoritative stage 4 record).
+- Evidence directory: .superpowers\sdd\b87\ (upstream-580.diff 124973 B, upstream-580-stat.txt,
+  cargo-final.log 165935 B, cargo-m1-case-only-misjudged-as-duplicate.log,
+  cargo-m2-real-duplicate-allowed.log, mutation-summary.txt, vitest-m3..m7-*.json, mutation-check.log,
+  ts-final.log, vitest-full.log, eslint-writeset-final.log, audit-write-set.mjs + audit-write-set.txt,
+  git-status-before.txt, utf8-check.log, tauri-build.log, merge-file-operations.mjs, merge-dir-size.mjs,
+  mutate-cargo.mjs, mutate-vitest.mjs, summarize-mutations.mjs).
+- Write set actually touched: exactly 21 product files. Rust 4: src-tauri\src\file_operations.rs,
+  src-tauri\src\dir_size.rs, src-tauri\src\dir_reader\path_volume.rs, src-tauri\src\lib.rs - plus
+  src-tauri\permissions\app-commands.toml with ONE added line, which is NOT an upstream port: AFM's own
+  guard remote::commands::tests::app_acl_commands_cover_generate_handler requires every generate_handler!
+  entry to have a matching ACL commands.allow entry; upstream 19f83a92 has no such guard and did not touch
+  that file, so without that line AFM's own Rust test goes red. Frontend 17: src\utils\rename-conflict.ts (NEW),
+  src\utils\rekey-path-map.ts (NEW), src\composables\record-renamed-path.ts (NEW),
+  src\utils\file-operation-paths.ts, src\composables\use-dir-entry-actions.ts,
+  src\modules\navigator\components\file-browser\composables\use-file-browser-selection.ts,
+  ...\use-file-browser-navigation.ts, ...\use-file-browser-focus.ts,
+  src\modules\navigator\utils\resolve-navigator-folder-settings.ts,
+  src\stores\runtime\{dir-sizes,item-counts,link-metadata,clipboard}.ts, plus 4 test files
+  (rename-conflict.test.ts NEW, rekey-path-map.test.ts NEW, record-renamed-path.test.ts NEW,
+  file-operation-paths.test.ts extended). Baseline git-status-before.txt had 120 entries, the terminal tree has 141:
+  ADDED_TOTAL 21 / PRODUCT_ADDED 21 / RUST_PRODUCT_ADDED 4 / REMOVED 0 / STATUS_CHANGED 0 / VIOLATION_COUNT 0.
+- Gates (read from disk): npm run ts = exit 0 (ts-final.log); vitest full suite = 354 files / 3848 tests passed,
+  exit 0, 111.08s (vitest-full.log); eslint via the Node API on the 17 changed frontend files = 0 errors /
+  0 warnings (eslint-writeset-final.log); cargo test --lib = 1809 passed / 0 failed / 5 ignored (cargo-final.log;
+  the baseline was 1786, so this stage added 23 Rust tests); the repo's own Markdown table gate
+  (src\utils\__tests__\readme-markdown-table.test.ts) = 511 assertions green.
+- Discrimination: SEVEN rounds, each one turns a NAMED test red while the good sample stays green.
+  M1 (Rust: classify CaseOnlySource as OtherEntry) turned exactly 3 tests red
+  (classify_rename_conflict_allows_case_only_source_when_folding, rename_item_changes_only_letter_case,
+  rename_item_changes_directory_letter_case_and_keeps_children) and kept rename_item_rejects_a_different_existing_name GREEN.
+  M2 (Rust: let the OtherEntry branch through) turned exactly 1 test red (rename_item_rejects_a_different_existing_name)
+  and kept both case-only tests GREEN - that is the discriminating shape the acceptance asked for.
+  M3 (frontend: classifyRenameConflict returns 'none' for a case-only change) turned exactly 1 of 11 red;
+  M4 (frontend: classifyRenameConflict returns 'none' for other-entry) turned 6 of 11 red;
+  M5 (frontend: rekeyPathMap swaps the old and the new prefix) turned 4 of 8 red;
+  M6 (wiring: itemCountsStore.remapPath dropped) turned exactly 1 of 8 red
+  (recordRenamedPath - the case-only rename must be recorded everywhere);
+  M7 (wiring: the stranded rename is not recorded) turned exactly 1 of 8 red
+  (recordStrandedRename - the temporary name from moved_paths must be recorded).
+  Every round restored the file byte-identically (SHA_MATCH true) and the write set audit was re-run after the rounds.
+- Four-path regression, all on a REAL temp directory (tempfile::tempdir) on this NTFS machine:
+  same-volume case-only rewrite (rename_item_changes_only_letter_case), directory rename
+  (rename_item_changes_directory_letter_case_and_keeps_children), genuine duplicate still refused
+  (rename_item_rejects_a_different_existing_name + rename_item_rejects_the_exact_same_name +
+  rename_case_only_refuses_to_replace_a_different_file), and the two-step rename with rollback plus the
+  stranded-name fallback (rename_through_temporary_moves_to_the_requested_case,
+  rename_through_temporary_restores_the_source_when_the_second_rename_fails,
+  rename_through_temporary_reports_when_rollback_fails,
+  case_only_rename_needs_intermediate_when_direct_rename_misses_the_new_case).
+- Honest boundaries (stage-4-inventory.md section 5): NO real-machine UI acceptance was performed - no install,
+  no screenshot of the rename dialog, no observed "the folder settings survived a case-only rename". The
+  evidence reaches the FILE SYSTEM layer (real NTFS renames) but not the UI layer. The cross-volume path is
+  covered by constructed unit cases (second rename fails, rollback fails), not by a real cross-volume rename.
+- Deliberately NOT ported (documented in stage-4-inventory.md section 6): (a) the upstream navigation-panel
+  directory tree - AFM has no such tree, the equivalent landing points are the file-browser composables;
+  (b) upstream's user-settings.ts handlePathRenamed rewrite - AFM keeps the comparison-key convention, so its
+  existing form is equivalent; (c) upstream's replacement of the CASE SENSITIVE local replacePathPrefix in
+  src\stores\storage\user-stats.ts:979 and src\stores\storage\workspaces.ts:995 - THIS IS A KNOWN
+  UPSTREAM-PARITY GAP with an exact pointer. It does not trigger in the case-only rename flow (both sides
+  carry the same letter case, so the exact-match branch hits) and on Windows the stale path still resolves to
+  the same file; on case-sensitive volumes it would leave a favorite pointing at a path that no longer exists.
+- NO git write operation was performed; the working tree still carries the batches 74-82 leftovers.
+
+LESSONS FROM STAGE 1, 2, 3 AND 4 (read before you plan, they cost real time there):
+
+1. A worker sub-session died of Token Plan quota exhaustion (2056) in the middle of the
+   discrimination pass, leaving three product files in a reverted state. The controller noticed
+   it by diffing the write set against a baseline snapshot and restored the files from the
+   *.bak copies (node .superpowers\sdd\b84\discriminate.cjs restore). Lesson: after every worker
+   run, verify the write set content (git diff --stat plus a baseline comparison) before you
+   accept anything, and keep the reversible backup copies until the stage is closed.
+2. MOST EXPENSIVE TRAP: fs.copyFileSync keeps the source mtime, so restoring a source file from a
+   .bak copy leaves an mtime OLDER than the last cargo build. Cargo then decides the source did
+   not change and reuses the stale binary: the first cargo run after the restore reported the
+   same 3 failures as the reverted state, even though the restored code was correct. Always
+   refresh the mtime after restoring source files (node -e "fs.utimesSync(p,new Date(),new Date())")
+   before running cargo, otherwise you get a false red and may "fix" working code.
+3. Capture a write set baseline FIRST (git status --porcelain -uall > file) and compare it at
+   the end (the same command, then diff the two files) to prove nothing outside the write set
+   changed. Note: plain "git status --porcelain" collapses untracked directories, so use -uall
+   for the comparison or you will see phantom removals.
+4. PowerShell, "npx eslint . > file 2>&1" silently produced an empty log file (only a manual
+   marker line was written). Use cmd /c "npx eslint . > file 2>&1" instead. eslint . does not read
+   .gitignore, so the whole-repo number differs between a clean checkout and a working copy.
+5. STAGE 2 REPEAT, HARDER: neither of the two workarounds above worked. node_modules\.bin\eslint.cmd
+   driven by spawnSync returned exit status null and produced a 0 byte log. The only reliable way
+   on this machine is the ESLint NODE API: new ESLint({ cwd: repoRoot }).lintFiles(files) then
+   await eslint.loadFormatter('stylish') and write the report yourself. Stage 2 did that in
+   .superpowers\sdd\b85\eslint-api.mjs and got a real report (0 errors / 0 warnings over 27 files).
+   Do not trust a shell redirect for eslint output here.
+6. Budget your tool calls hard (single turn under ~10, never above ~25). Merge commands, use
+   background tasks for long compiles, and read logs from files instead of echoing them into chat.
+7. The worker sub-session is the one that usually burns the quota: give it a tight, single-purpose
+   brief and let the controller keep the verification work. Stage 2 ran two workers in parallel
+   (their write sets were disjoint) and both succeeded. Stage 3 ran one worker and it succeeded.
+8. docs\relay\stage-2-implementation.md and docs\relay\stage-3-verification.md still hold the batch 73
+   chain's content (archived byte-identically at docs\relay\archive\batch73\stage-*.md). Stage 2
+   wrote docs\relay\stage-2-inventory.md, stage 3 wrote docs\relay\stage-3-inventory.md; YOUR stage 9
+   conclusion goes to docs\relay\stage-9-inventory.md. If you write stage-9-verification.md, say so
+   in the ledger notes and keep the archived copy as the batch 73 record.
+9. The ledger gate is the old in-repo kit: -Action status then -Action commit with -Patch and
+   -ExpectSha256, plus -DryRun first. stage_done needs the stage row to already exist; set_status
+   never accepts "running"; a stage row may only be edited through stage_fields; a stage_done commit
+   registers the running session id into sessions[] by itself.
+10. NEW IN STAGE 2 - do not "revert" a ported feature by deleting the new module. That makes the
+   import fail, the whole test file dies during collection, and the red tells you nothing. Keep the
+   exported signatures and only swap the implementation body for an inert version (e.g. invert the
+   guard, make a comparison impossible, replace the persist call with Promise.resolve()). Stage 2 got
+   a meaningful red that way: 14 failed | 13 passed, naming the exact semantics that broke.
+11. NEW IN STAGE 2 - when two upstream commits touch the same file, they must go to the SAME writer.
+   #577 and #652 both edit src\stores\storage\user-settings.ts, so stage 2 gave them to one worker
+   and gave the disjoint #575 to a second one.
+12. NEW IN STAGE 2 - AFM keeps TWO layers of user settings defaults: the runtime default object in
+   src\stores\storage\user-settings.ts AND the persistence/migration layer in
+   src\stores\schemas\user-settings.ts (schema version + "missing only" migration steps). A new
+   setting key must be added to BOTH layers, and the schema version must be bumped (33 -> 34 in
+   stage 2). A migration step that writes unconditionally will silently overwrite what the user
+   chose, so use the "if missing" helpers.
+13. NEW IN STAGE 2 - one accidental duplicate tree was created OUTSIDE the workspace at
+   F:\.superpowers\sdd\b85\ (4 files) and the runtime refused to delete it ("dangerous removal
+   target" because it is outside the workspace). Everything you produce must stay inside
+   F:\soft\00selfmade\filemanager\sigma-file-manager. A human still has to delete that stray folder.
+14. NEW IN STAGE 3 - `git fetch upstream <sha>` reports "couldn't find remote ref" on this machine,
+   but the upstream commit object is ALREADY in the local object store: `git show 8a67fe82` works
+   directly. Do not waste calls on fetch.
+15. NEW IN STAGE 3 - `cargo test --lib` must run INSIDE src-tauri\ (there is no Cargo.toml at the repo
+   root): running it at the root exits 101 with "could not find Cargo.toml", which looks like a
+   compile failure but is only a wrong working directory.
+16. NEW IN STAGE 3 - a criterion for a security control must show the CONTROL working, not just the
+   attribute being present. Stage 3 removed the `:sandbox` binding (keeping the exported
+   signatures) and that turned 2 tests red, and it made isAllowedRemotePageUrl always return true
+   and that turned exactly 1 test red. The test also carries a control iframe built with
+   document.createElement('iframe') that has no sandbox, so the helper is proven able to return
+   false. Write your stage criterion in the same shape: one mutation per protected behaviour,
+   each turning a NAMED test red while the good sample stays green.
+17. NEW IN STAGE 3 - after the discrimination pass, RE-RUN the write set audit and compare it with
+   the pre-mutation numbers. Stage 3 got PRODUCT_ADDED 6 / VIOLATION_COUNT 0 both before and after
+   the mutation round, which is what proves the mutations left no residue; RESIDUE_COUNT 0 alone
+   only proves the mutated files were restored.
+
+18. NEW IN STAGE 4 - the RETURN SHAPE of a shared helper is part of the contract, not a detail. Upstream's
+   shared replacePathPrefix returns the canonical NEW prefix with the original letter case; AFM's local one
+   returned the lowercased comparison form. Swapping the helper in broke three existing tests, because AFM
+   stores navigator folderSettings under COMPARISON keys (getStoredNavigatorFolderSettingsMap normalizes with
+   normalizePathForComparison and the lookup side compares the same way). The fork fix: use the upstream
+   helper, then normalize the new key back to the comparison form before storing it (FORK-MODIFICATION comment
+   in src\modules\navigator\utils\resolve-navigator-folder-settings.ts).
+19. NEW IN STAGE 4 - "the upstream commit also changed this test file" does NOT mean "copy the upstream test
+   change". Upstream changed the expected values in user-settings.test.ts and
+   resolve-navigator-folder-settings.test.ts because upstream itself switched to canonical keys. AFM keeps the
+   comparison-key convention, so the ORIGINAL expectations must keep passing; copying the upstream test diff
+   would have broken a working fork. Always ask WHICH SIDE changed the convention before copying test edits.
+   (A worker briefed to make that copy found the two files already green and stopped - that was the right
+   outcome, not a failure.)
+20. NEW IN STAGE 4 - the repo's Markdown table gate scans docs\ too, and its parser is a plain character
+   scanner: it does NOT know about code spans. A raw | inside a table cell (for example the vitest output
+   "1 failed | 1 passed (2)") splits the cell and the gate turns red. The parser DOES support the \| escape,
+   but the escape must sit OUTSIDE the code span - inside a code span GFM renders the backslash literally.
+21. NEW IN STAGE 4 - a home grown table checker lies. The stage's own find-bad-tables.mjs used a naive split
+   and reported an already escaped \|\| as broken. The authority is the repo's own parser
+   (src\utils\__tests__\readme-markdown-table.test.ts, splitTableRow). Re-run that gate instead of trusting
+   your own script.
+22. NEW IN STAGE 4 - TWO worker sub-sessions died of Token Plan exhaustion (error 2056) in this stage, and both
+   died in the "files are on disk, the report is not written yet" window: worker C had finished every change and
+   its own self-check (ts clean, eslint clean, 8 tests green, 5 mutation rounds red) and worker D died after
+   proving that its task was unnecessary. A worker that dies of quota may have COMPLETED its work: the
+   controller must verify the write set independently (audit + gates + mutations) and must not wait for a
+   report that will never arrive.
+23. NEW IN STAGE 4 - for a rename-like feature, cover the naming of the PROTECTED BEHAVIOURS, not just the new
+   helper. The acceptance shape that worked: one mutation per protected behaviour, each turning a NAMED test
+   red, with the good sample green. The Rust side and the frontend side need separate mutations, and a
+   mutation that turns too many tests red is weaker evidence - M2 turned exactly one test red and that was
+   the decisive round for "a genuine duplicate is still refused".
+
+
+LESSONS FROM STAGE 7 (batch 90) - these cost real time, do not repeat them:
+
+1. After restoring a mutated source file you MUST refresh its mtime. Node's fs.copyFileSync goes through CopyFileEx on Windows and KEEPS the source timestamp, so cargo sees an unchanged source, skips the rebuild and runs the MUTATED binary - that produced a convincing false red (a storage test failed with the tampered payload left over from the mutation round). PowerShell Copy-Item refreshes the timestamp naturally; Node does not. Use (Get-Item <file>).LastWriteTime = Get-Date before any cargo run that follows a mutation round.
+2. cargo test --lib <filter> takes NO --nocapture: cargo parses it as its own argument (error: unexpected argument '--nocapture' found), the test never starts and exit code 1 means "bad argument", NOT "assertion failed". Do not use such a run to claim "it fails even on its own".
+3. When a mutation driver compares red test names, remember Rust prints the fully qualified path (module::tests::name) while a matrix usually stores the short name. An -eq comparison never matches, so every round looks FAIL. Compare by suffix, and re-judge from the persisted red list instead of re-running the tests.
+4. Keep the blast radius of a mutation small: changing a PREDICATE drags down every test that feeds it (one mutation turned two tests red), while changing the VALUE that gets written or returned hits exactly one test. If a round turns more than one test red, narrow the mutation and re-run that round.
+5. A pre-existing fragile test can block the gate permanently and still be invisible in the diff: the file_lock test kept the lock for 8 seconds while detecting the holder plus asserting took about 13 seconds, so the lock was gone before the assertion and the test reported a false red. Fix the timing constant (30 seconds now) instead of writing it off as flaky. When you blame an existing failure, re-run it on its own first, and check git diff --name-only: if the file is not in the diff, nobody changed it.
+6. Write the conclusion document BEFORE the final full vitest run: every markdown file under docs\relay\ adds a dynamic case to the readme-markdown-table test, and the header row and the separator row of each table must have the same number of columns.
+7. Stage 7 did NOT do a real-machine acceptance run (no tauri build, no toast on screen, no end-to-end "damage a user file and watch it recover"). If your stage changes anything user visible, plan the packaged tauri build and a real-machine check, and do not claim the UI is fine from unit tests.

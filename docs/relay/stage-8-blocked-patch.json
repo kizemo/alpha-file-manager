@@ -1,0 +1,12 @@
+{
+  "set_status": "blocked",
+  "blocked_on_append": [
+    "stage8 ring mvs_7ba372deed584b26b368d0318314bc0a died on its first turn: Token Plan quota exhausted, errorCode 42212 (agent-runtime), same failure as batch73 ring4. Human action required: upgrade Token Plan or buy credits, then manually reopen the ledger (only a human may set status=running) and start a fresh stage8 ring. next_session_id currently points to the dead ring; the gate cannot clear it, the reopener must replace it."
+  ],
+  "notes_append": [
+    "stage7 closeout second commit set next_session_id=mvs_7ba372deed584b26b368d0318314bc0a; ledger sha after that commit = 9E932CBB0F8A13AFB3CD143DC1FF55DE8D92D9958B1CB2DEFD915DEE725913A6",
+    "liveness readback: session_messages had only the initial user message (ts 1795926500951); session_get status.type=error errorCode=42212 Token Plan quota; no retry because the wall is billing-wide",
+    "lock NOT adopted to the dead ring; holder remains mvs_3b80961228094fe596c554914d3c5356; chain closed blocked at the human-action point per AGENT-RELAY protocol",
+    "reopen recipe: top up quota -> human sets docs/relay.json status=running -> fresh session reads docs/relay/next-relay-prompt.txt (stage8 batch91 brief) -> controller commits next_session_id to the fresh ring and adopts the lock to it"
+  ]
+}

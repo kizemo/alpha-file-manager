@@ -24,6 +24,7 @@ import type { DirEntry } from '@/types/dir-entry';
 import { formatBytes } from './utils';
 import { useClipboardStore } from '@/stores/runtime/clipboard';
 import { useDirSizesStore } from '@/stores/runtime/dir-sizes';
+import type { DirSizeInfo } from '@/stores/runtime/dir-sizes';
 import { useLinkMetadataStore } from '@/stores/runtime/link-metadata';
 import { useItemCountsStore } from '@/stores/runtime/item-counts';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
@@ -76,6 +77,7 @@ interface FileBrowserListTagBadge {
 
 interface FileBrowserListSizeDisplay {
   display: string | null;
+  title?: string;
   isLoadingWithProgress: boolean;
   isSkeletonVisible: boolean;
 }
@@ -91,6 +93,7 @@ interface FileBrowserListDisplayRow extends FileBrowserListVirtualRow {
   clipboardType: string | undefined;
   itemsDisplay: string;
   sizeDisplay: string | null;
+  sizeTitle: string | undefined;
   /** FORK-MODIFICATION 2026-10-20：磁盘的可用空间；非磁盘为 `null`。 */
   availableSpaceDisplay: string | null;
   isDirLoadingWithProgress: boolean;
@@ -230,6 +233,52 @@ function getEntryAvailableSpaceDisplay(entry: DirEntry): string | null {
   return available === null ? null : formatBytes(available);
 }
 
+const UNKNOWN_DIR_SIZE = '—';
+
+type DirSizeHint = 'partial' | 'unreadable' | 'skipped';
+
+interface SettledDirSizeDisplay {
+  text: string;
+  hint: DirSizeHint | null;
+}
+
+const DIR_SIZE_HINT_MESSAGE_KEYS: Record<DirSizeHint, string> = {
+  partial: 'dirSizeHints.partial',
+  unreadable: 'dirSizeHints.unreadable',
+  skipped: 'dirSizeHints.skipped',
+};
+
+function getSettledDirSizeDisplay(
+  sizeInfo: Pick<DirSizeInfo, 'status' | 'size' | 'skippedCount'> | null | undefined,
+): SettledDirSizeDisplay | null {
+  if (!sizeInfo) {
+    return null;
+  }
+
+  if (sizeInfo.status === 'Complete') {
+    return {
+      text: formatBytes(sizeInfo.size),
+      hint: (sizeInfo.skippedCount ?? 0) > 0 ? 'skipped' : null,
+    };
+  }
+
+  if (sizeInfo.status === 'Partial') {
+    return {
+      text: `${formatBytes(sizeInfo.size)}+`,
+      hint: 'partial',
+    };
+  }
+
+  if (sizeInfo.status === 'Error') {
+    return {
+      text: UNKNOWN_DIR_SIZE,
+      hint: 'unreadable',
+    };
+  }
+
+  return null;
+}
+
 function getEntrySizeDisplay(entry: DirEntry): FileBrowserListSizeDisplay {
   if (entry.is_file) {
     return {
@@ -253,7 +302,18 @@ function getEntrySizeDisplay(entry: DirEntry): FileBrowserListSizeDisplay {
 
   if (!sizeInfo) {
     return {
-      display: '—',
+      display: UNKNOWN_DIR_SIZE,
+      isLoadingWithProgress: false,
+      isSkeletonVisible: false,
+    };
+  }
+
+  const settledSize = getSettledDirSizeDisplay(sizeInfo);
+
+  if (settledSize) {
+    return {
+      display: settledSize.text,
+      title: settledSize.hint ? t(DIR_SIZE_HINT_MESSAGE_KEYS[settledSize.hint]) : undefined,
       isLoadingWithProgress: false,
       isSkeletonVisible: false,
     };
@@ -424,6 +484,7 @@ function createDisplayRow(row: FileBrowserListVirtualRow): FileBrowserListDispla
     clipboardPathType ?? '',
     itemsDisplay,
     sizeDisplay.display ?? '',
+    sizeDisplay.title ?? '',
     sizeDisplay.isLoadingWithProgress ? 'loading-size' : '',
     sizeDisplay.isSkeletonVisible ? 'size-skeleton' : '',
     availableSpaceDisplay ?? '',
@@ -452,6 +513,7 @@ function createDisplayRow(row: FileBrowserListVirtualRow): FileBrowserListDispla
     clipboardType: clipboardPathType,
     itemsDisplay,
     sizeDisplay: sizeDisplay.display,
+    sizeTitle: sizeDisplay.title,
     availableSpaceDisplay,
     isDirLoadingWithProgress: sizeDisplay.isLoadingWithProgress,
     isSizeSkeletonVisible: sizeDisplay.isSkeletonVisible,
@@ -989,11 +1051,6 @@ const visibleRows = computed<FileBrowserListDisplayItem[]>(() => {
   align-items: center;
 }
 
-.file-browser-list-view__entry-size .file-browser-list-view__column-value {
-  min-width: 50px;
-  flex: 1;
-}
-
 .file-browser-list-view__entry-links .file-browser-list-view__column-value,
 .file-browser-list-view__entry-linkStatus .file-browser-list-view__column-value {
   flex: 1;
@@ -1002,22 +1059,6 @@ const visibleRows = computed<FileBrowserListDisplayItem[]>(() => {
 .file-browser-list-view__size-skeleton {
   width: 50px;
   height: 12px;
-}
-
-.file-browser-list-view__spinner {
-  flex-shrink: 0;
-  animation: file-browser-list-view-spin 1s linear infinite;
-  color: hsl(var(--muted-foreground));
-}
-
-@keyframes file-browser-list-view-spin {
-  from {
-    transform: rotate(0deg);
-  }
-
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 :deep(.file-browser-list-view__date-hover) {

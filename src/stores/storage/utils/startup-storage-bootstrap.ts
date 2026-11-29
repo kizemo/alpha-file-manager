@@ -6,12 +6,21 @@ import { invoke } from '@tauri-apps/api/core';
 
 export type StartupStorageFileStatus = 'ready' | 'missing' | 'invalid' | 'error';
 
+/**
+ * 一个存储文件在启动时的恢复结果。
+ *
+ * - `restoredFromBackup`：坏档被检出，并从 `.backup` 副本恢复；
+ * - `resetToDefaults`：坏档被检出，但没有可用备份，已重置为默认值（坏档留 `.corrupt` 存档）。
+ */
+export type StartupStorageFileRecovery = 'restoredFromBackup' | 'resetToDefaults';
+
 export interface StartupStorageFileBootstrap {
   path: string;
   status: StartupStorageFileStatus;
   data: Record<string, unknown> | null;
   schemaVersion: number | null;
   error: string | null;
+  recovery: StartupStorageFileRecovery | null;
 }
 
 export interface StartupStorageBootstrap {
@@ -43,6 +52,27 @@ export async function getStartupStorageFile(
 ): Promise<StartupStorageFileBootstrap | undefined> {
   const startupStorageBootstrap = await getStartupStorageBootstrap();
   return startupStorageBootstrap[fileName];
+}
+
+/**
+ * 汇总启动时的存储档恢复结果。
+ *
+ * 5 个存储文件里只要有**一个**被重置过，用户就丢了设置 —— 所以
+ * `resetToDefaults` 优先于 `restoredFromBackup`。
+ */
+export async function getStartupStorageRecovery(): Promise<StartupStorageFileRecovery | null> {
+  const startupStorageBootstrap = await getStartupStorageBootstrap();
+  const recoveries = Object.values(startupStorageBootstrap).map(bootstrapFile => bootstrapFile?.recovery);
+
+  if (recoveries.includes('resetToDefaults')) {
+    return 'resetToDefaults';
+  }
+
+  if (recoveries.includes('restoredFromBackup')) {
+    return 'restoredFromBackup';
+  }
+
+  return null;
 }
 
 export function getStartupStorageRecord(

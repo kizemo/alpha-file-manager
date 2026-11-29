@@ -32,6 +32,7 @@ import uniqueId from '@/utils/unique-id';
 import { swapTabGroupPaths } from '@/modules/navigator/utils/swap-split-pane-paths';
 import type { DirContents, DirEntry } from '@/types/dir-entry';
 import type { Workspace, Tab, TabGroup } from '@/types/workspaces';
+import type { MovedPathPair } from '@/stores/runtime/clipboard';
 import type { ComputedRef } from 'vue';
 import {
   migrateWorkspacesStorage,
@@ -992,6 +993,31 @@ export const useWorkspacesStore = defineStore('workspaces', () => {
     };
   }
 
+  /**
+   * 记一次「一批条目被搬走了」，把标签页里指着这些路径的标签改到新路径。
+   *
+   * FORK-MODIFICATION 2026-11-29（移植上游 f5834c2b）：移动**不是**改名 ——
+   * 所以这里刻意**不**写 `lastRenamedPath`。写了的话导航层会把它当成
+   * 「有人改名了」，把当前目录跳到新路径那儿去 —— 移动时那不是用户要的。
+   *
+   * 重映射按**前缀**做（`updateTabGroupPathsAfterRename`）：`/one/dir` 搬到
+   * `/two/dir` 后，指着 `/one/dir` 的标签变成 `/two/dir`，指着
+   * `/one/dir/child` 的变成 `/two/dir/child`。
+   */
+  function handlePathsMoved(movedPaths: MovedPathPair[]) {
+    for (const movedPath of movedPaths) {
+      for (const workspace of workspaces.value) {
+        for (const tabGroup of workspace.tabGroups) {
+          updateTabGroupPathsAfterRename(tabGroup, movedPath.from, movedPath.to);
+        }
+      }
+
+      for (const historyEntry of closedTabGroupHistory.value) {
+        updateTabGroupPathsAfterRename(historyEntry.tabGroup, movedPath.from, movedPath.to);
+      }
+    }
+  }
+
   function replacePathPrefix(path: string, oldPrefix: string, newPrefix: string): string | null {
     if (path === oldPrefix) return newPrefix;
     if (path.startsWith(oldPrefix + '/')) return newPrefix + path.slice(oldPrefix.length);
@@ -1208,6 +1234,7 @@ export const useWorkspacesStore = defineStore('workspaces', () => {
     clearPendingLaunchReveal,
     lastRenamedPath,
     handlePathRenamed,
+    handlePathsMoved,
     lastDeletedPaths,
     handlePathsDeleted,
     lastModifiedDirectoryPaths,

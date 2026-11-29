@@ -1,0 +1,5 @@
+{
+  "notes_append": [
+    "Stage 4 side evidence closed: the extra upstream-port audit (node scripts\\audit-upstream-port.mjs) hit the 600 second background task limit and died WITHOUT a verdict - it printed only 'merge-base = 0f723276' and 'upstream commits not in AFM = 1459' and then stopped. It was never part of the stage 4 acceptance: the acceptance was carried by the write set audit, the four gates and the seven discrimination rounds, all of which are on disk. The script is tracked in git and was already present before this stage, so it is not part of the stage 4 write set and it can be rerun later. Lesson for the next link: an audit that enumerates more than a thousand upstream commits needs its own time budget - do not launch it as a side background task, either run it in the foreground over a bounded scope or accept up front that it may not finish and do not build the acceptance on it."
+  ]
+}

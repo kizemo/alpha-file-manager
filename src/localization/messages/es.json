@@ -313,6 +313,21 @@
         "thumbnailSizeMedium": "Medium",
         "thumbnailSizeLarge": "Large",
         "thumbnailSizeXLarge": "Extra large"
+      },
+      "defaultTerminal": {
+        "title": "Terminal predeterminada",
+        "description": "Elige qué terminal se abre con Abrir en la terminal.",
+        "systemDefault": "Predeterminada del sistema",
+        "custom": "Personalizada",
+        "command": "Comando",
+        "commandPlaceholder": "Ruta o comando, por ejemplo kitty",
+        "arguments": "Argumentos",
+        "argumentsPlaceholder": "--working-directory {placeholder}",
+        "argumentsHint": "Usa {placeholder} para la ruta de la carpeta. La ruta se pasa como argumento y no a través de un shell. Si no lo incluyes, la terminal se abre en esa carpeta.",
+        "notInstalled": "Esta terminal no está instalada. Abrir en la terminal usará la predeterminada del sistema hasta que esté disponible.",
+        "commandNotFound": "No se encontró este comando.",
+        "commandInvalid": "El comando de la terminal no es válido.",
+        "argumentsInvalid": "Los argumentos tienen comillas sin cerrar."
       }
     },
     "actions": {
@@ -449,7 +464,13 @@
       "muteVideoPreviewByDefault": "Silenciar la vista previa de video de forma predeterminada",
       "muteVideoPreviewByDefaultDescription": "Silencia automáticamente los videos en la vista previa del panel de información para evitar audio inesperado al explorar carpetas.",
       "autoplayVideoPreview": "Reproducir automáticamente las vistas previas de video",
-      "autoplayVideoPreviewDescription": "Inicia la reproducción en la vista previa del panel de información cuando seleccionas un archivo de video."
+      "autoplayVideoPreviewDescription": "Inicia la reproducción en la vista previa del panel de información cuando seleccionas un archivo de video.",
+      "autoPreviewFileTypes": "Vista previa automática",
+      "autoPreviewFileTypesDescription": "Tipos de archivo cuya vista previa se carga al seleccionarlos. Los tipos sin marcar muestran el botón \"Cargar vista previa\".",
+      "autoPreviewMaxSize": "Límite para archivos grandes",
+      "autoPreviewMaxSizeDescription": "Los PDF y las imágenes a tamaño completo más grandes muestran el botón \"Cargar vista previa\" en lugar de cargarse, así seleccionarlos para renombrar o mover sigue siendo rápido.",
+      "autoPreviewSizeOption": "{size} MB",
+      "autoPreviewNoLimit": "Sin límite"
     },
     "addressBar": {
       "addressBarActions": "Acciones de la barra de direcciones",
@@ -957,7 +978,8 @@
     "fileView": "vista archivos, cuadro, selección, arrastrar, lista, cuadrícula, espacios, relleno, folder, folders, first, top, sort, sorting, order, ordering, list, files, file, directory, directories, group, grouping, view, precedence",
     "thumbnailCache": "thumbnail, cache, clear, image, video, preview, storage, disk, usage",
     "about": "acerca de, versión, actualización, registro de cambios, github, autor, sitio web, wechat, código qr",
-    "settingsTransfer": "export, import, settings, favorites, remote connections, cloud drive, backup, restore"
+    "settingsTransfer": "export, import, settings, favorites, remote connections, cloud drive, backup, restore",
+    "defaultTerminal": "terminal, consola, shell, comando, predeterminada, abrir en la terminal"
   },
   "drag": {
     "holdShiftToChangeMode": "Mantén presionado [Shift] para cambiar de modo",
@@ -1146,6 +1168,12 @@
     "createdNLinks": "Creados 0 enlaces | Creado 1 enlace | Creados {n} enlaces | Creados {n} enlaces",
     "createdNOfNLinks": "Creados {created} de {total} enlaces",
     "linkCreationPartialFailureDescription": "Fallaron {count} enlaces. Primer error: {error}",
+    "storageRestoredFromBackup": "Datos guardados restaurados desde una copia de seguridad",
+    "storageRestoredFromBackupDescription": "Algunos datos guardados estaban dañados. Se restauraron desde la copia de seguridad del último inicio de la app, por lo que pueden faltar los cambios recientes.",
+    "storageResetToDefaults": "Los datos guardados se restablecieron",
+    "storageResetToDefaultsDescription": "Algunos datos guardados estaban dañados y no había copia de seguridad, así que se restablecieron a los valores predeterminados.",
+    "undo": "Deshacer",
+    "undoFailed": "No se pudo deshacer",
     "deletingLargeBatch": "Deleting {count} items",
     "deletingLargeBatchDetail": "{files} files · {directories} folders · {size}"
   },
@@ -1277,7 +1305,19 @@
     "openInTerminal": "Abrir en terminal",
     "noTerminalsFound": "No se encontraron terminales",
     "holdModifierForAdmin": "Mantén {modifier} para abrir como administrador",
-    "defaultLabel": "Predeterminado"
+    "defaultLabel": "Predeterminado",
+    "errorTitle": "No se pudo abrir la terminal",
+    "openFailed": "No se pudo abrir la terminal",
+    "noTerminalAvailable": "No hay ninguna terminal disponible",
+    "customCommandMissing": "Escribe un comando para la terminal personalizada",
+    "customCommandInvalid": "El comando de la terminal personalizada no es válido",
+    "customArgumentsInvalid": "Los argumentos de la terminal personalizada tienen comillas sin cerrar",
+    "customCommandNotFound": "No se encontró el comando de la terminal personalizada",
+    "selectedTerminalMissing": "La terminal seleccionada no está instalada",
+    "adminCancelled": "Se canceló la aprobación de administrador.",
+    "adminUnavailable": "No se puede abrir este terminal como administrador.",
+    "directoryNotFound": "No se encontró el directorio: {path}",
+    "openedSystemDefault": "Se abrió la terminal predeterminada del sistema."
   },
   "conflict": "Conflicto",
   "conflictDialog": {
@@ -1346,6 +1386,9 @@
     "videos": "Videos",
     "video": "Video",
     "pdfPreviewFrameTitle": "Vista previa del PDF",
+    "infoPanelLoadPreview": "Cargar vista previa",
+    "infoPanelPreviewDisabled": "La vista previa automática está desactivada para este tipo de archivo",
+    "infoPanelPreviewTooLarge": "Archivo grande ({size}). La vista previa no se carga automáticamente",
     "otherFiles": "Otros archivos",
     "itemCount": "{count} elementos",
     "itemCountShort": "{count} elem.",

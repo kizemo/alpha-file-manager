@@ -363,7 +363,9 @@ impl AlphaMcpServer {
         }
 
         // 有上限：整盘统计可能跑很久，而 agent 不该无限期挂住一个调用。
-        let result = crate::dir_size::get_dir_size(path.clone(), Some(120_000)).await;
+        // FORK-MODIFICATION（批次 91，移植上游 #579）：MCP 模块不得引用 AppHandle
+        // （见 mcp/mod.rs 模块文档），故走无事件发射的内部入口。
+        let result = crate::dir_size::get_dir_size_internal(path.clone(), Some(120_000)).await;
 
         let payload = serde_json::json!({
             "path": result.path,
