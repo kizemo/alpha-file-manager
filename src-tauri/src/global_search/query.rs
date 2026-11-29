@@ -359,11 +359,31 @@ pub(super) fn matches_type(
     (options.include_files && is_file) || (options.include_directories && is_dir)
 }
 
+/// 服务端单次查询的结果条数**硬上限**（批次 75 · 口径 B）。
+///
+/// 口径来源：前端 `SEARCH_CONSTANTS.MAX_RESULT_LIMIT = 500`
+/// （`src/constants/index.ts`）。前端在取值口已经夹过一次，但那是**客户端**
+/// 行为：任何直接 invoke 这条命令的调用方（CDP 探针、别的客户端、手改过的
+/// 持久化设置）都能绕过它 ⇒ 服务端必须自己再夹一道。
+///
+/// **订正 W-13 的旧结论**：批次 74 之前服务端**根本没有硬上限** ——
+/// `commands.rs::global_search_query` 原样把 `options.limit` 透传下去，
+/// 所谓「服务端硬上限 500」当时只存在于前端的写回夹取里，是个假结论。
+const MAX_SERVER_QUERY_LIMIT: usize = 500;
+
+/// 把请求里的 `limit` 夹到服务端允许的区间 `1..=MAX_SERVER_QUERY_LIMIT`。
+fn clamp_query_limit(mut options: GlobalSearchQueryOptions) -> GlobalSearchQueryOptions {
+    options.limit = options.limit.clamp(1, MAX_SERVER_QUERY_LIMIT);
+    options
+}
+
 pub async fn global_search_query(
     app: tauri::AppHandle,
     query: String,
     options: GlobalSearchQueryOptions,
 ) -> Result<Vec<GlobalSearchResultEntry>, String> {
+    // 口径 B：服务端自己夹一道 limit（前端夹取可以被绕过）。
+    let options = clamp_query_limit(options);
     let base_dir =
         crate::app_dirs::app_data_dir(&app).map_err(|error: tauri::Error| error.to_string())?;
 
@@ -4279,5 +4299,59 @@ mod w18_remote_scope_guard {
         assert_eq!(local.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), vec!["needle.txt"]);
 
         let _ = std::fs::remove_dir_all(&local_root);
+    }
+}
+
+// FORK-MODIFICATION 2026-11-27（批次 75 · 口径 B）：服务端 limit 硬上限守卫。
+//
+// W-13 的旧结论「服务端硬上限 500」在批次 74 之前是个**假结论** ——
+// `commands.rs::global_search_query` 原样把 `options.limit` 透传下去，
+// 那个 500 只存在于前端的写回夹取里。批次 75 把它补成真的，并锁在这里。
+#[cfg(test)]
+mod w20_server_limit_clamp {
+    use super::*;
+
+    fn options_with_limit(limit: usize) -> GlobalSearchQueryOptions {
+        GlobalSearchQueryOptions {
+            limit,
+            include_files: true,
+            include_directories: true,
+            exact_match: false,
+            typo_tolerance: true,
+            min_score_threshold: None,
+        }
+    }
+
+    #[test]
+    fn oversized_limit_is_clamped_to_the_server_cap() {
+        let clamped = clamp_query_limit(options_with_limit(2000));
+        assert_eq!(
+            clamped.limit, MAX_SERVER_QUERY_LIMIT,
+            "超上限的 limit 必须被服务端夹到 500"
+        );
+    }
+
+    #[test]
+    fn zero_limit_is_clamped_to_one() {
+        let clamped = clamp_query_limit(options_with_limit(0));
+        assert_eq!(clamped.limit, 1, "0 必须夹到 1，不能变成空结果窗口");
+    }
+
+    #[test]
+    fn in_range_limit_is_untouched() {
+        let clamped = clamp_query_limit(options_with_limit(120));
+        assert_eq!(clamped.limit, 120, "区间内的 limit 一个字都不能改");
+    }
+
+    #[test]
+    fn other_options_survive_the_clamp() {
+        let mut options = options_with_limit(9999);
+        options.exact_match = true;
+        options.min_score_threshold = Some(0.5);
+
+        let clamped = clamp_query_limit(options);
+
+        assert!(clamped.exact_match, "夹 limit 不能碰其它开关");
+        assert_eq!(clamped.min_score_threshold, Some(0.5));
     }
 }

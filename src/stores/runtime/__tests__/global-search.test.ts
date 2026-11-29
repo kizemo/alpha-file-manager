@@ -9,6 +9,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { nextTick } from 'vue';
 import type { GlobalSearchScanReason } from '@/stores/runtime/global-search';
 import { useGlobalSearchStore } from '@/stores/runtime/global-search';
+import * as userPathsModule from '@/stores/storage/user-paths';
 
 const {
   invokeMock,
@@ -76,18 +77,24 @@ vi.mock('@/stores/storage/user-stats', () => ({
   }),
 }));
 
-vi.mock('@/stores/storage/user-paths', () => ({
-  useUserPathsStore: () => ({
-    userPaths: {
-      downloadDir: '',
-      documentDir: '',
-      desktopDir: '',
-      pictureDir: '',
-      videoDir: '',
-      audioDir: '',
-    },
-  }),
-}));
+// 优先路径通道（`global_search_query_paths`）的数据源。
+// 工厂里必须返回**同一个对象实例**：否则测试改不动它，
+// 「两路各返回 N 条、合并后应被截到 N 条」这个用例就没法构造。
+vi.mock('@/stores/storage/user-paths', () => {
+  const userPaths = {
+    downloadDir: '',
+    documentDir: '',
+    desktopDir: '',
+    pictureDir: '',
+    videoDir: '',
+    audioDir: '',
+  };
+
+  return {
+    useUserPathsStore: () => ({ userPaths }),
+    __userPaths: userPaths,
+  };
+});
 
 vi.mock('@/stores/runtime/app-state', () => ({
   useAppStateStore: () => ({
@@ -416,5 +423,83 @@ describe('global search store', () => {
         scan_reason: 'idle',
       }),
     });
+  });
+
+  it('clamps the result limit into the product range before querying (batch 75,口径 B)', async () => {
+    vi.useFakeTimers();
+
+    invokeMock.mockImplementation(async () => []);
+
+    const globalSearchStore = useGlobalSearchStore();
+    globalSearchStore.indexedItemCount = 1;
+
+    userSettings.globalSearch.resultLimit = 2000;
+    globalSearchStore.setQuery('a');
+    await nextTick();
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(invokeMock).toHaveBeenCalledWith('global_search_query', expect.objectContaining({
+      options: expect.objectContaining({ limit: 500 }),
+    }));
+
+    userSettings.globalSearch.resultLimit = 1;
+    globalSearchStore.setQuery('b');
+    await nextTick();
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(invokeMock).toHaveBeenCalledWith('global_search_query', expect.objectContaining({
+      options: expect.objectContaining({ limit: 10 }),
+    }));
+
+    userSettings.globalSearch.resultLimit = 100;
+  });
+
+  it('truncates the merged result set to the limit instead of rendering about 2N rows (batch 75,口径 B)', async () => {
+    vi.useFakeTimers();
+
+    const priorityPaths = (userPathsModule as unknown as {
+      __userPaths: Record<string, string>;
+    }).__userPaths;
+    priorityPaths.downloadDir = 'C:/Users/Duanyi/Downloads';
+
+    userSettings.globalSearch.resultLimit = 50;
+
+    const indexed = Array.from({ length: 50 }, (_, index) => ({
+      name: `indexed-${index}.txt`,
+      path: `C:/indexed-${index}.txt`,
+      score: 0.5,
+      is_file: true,
+      is_dir: false,
+    }));
+    const priority = Array.from({ length: 50 }, (_, index) => ({
+      name: `priority-${index}.txt`,
+      path: `C:/priority-${index}.txt`,
+      score: 0.9,
+      is_file: true,
+      is_dir: false,
+    }));
+
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'global_search_query') return indexed;
+      if (command === 'global_search_query_paths') return priority;
+
+      return [];
+    });
+
+    const globalSearchStore = useGlobalSearchStore();
+    globalSearchStore.indexedItemCount = 1;
+    globalSearchStore.setQuery('txt');
+    await nextTick();
+    await vi.advanceTimersByTimeAsync(200);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // 两路各 50 条、合并去重后 100 条 ⇒ 口径要求渲染 50 条，不是 100 条。
+    expect(globalSearchStore.results).toHaveLength(50);
+    // 分数高的优先路径命中必须留在窗口里（截断不能改排序语义）。
+    expect(globalSearchStore.results[0].path).toBe('C:/priority-0.txt');
+
+    priorityPaths.downloadDir = '';
+    userSettings.globalSearch.resultLimit = 100;
   });
 });

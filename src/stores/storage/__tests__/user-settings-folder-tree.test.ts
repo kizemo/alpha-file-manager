@@ -114,6 +114,7 @@ function createBootstrap(data: Record<string, unknown>): StartupStorageFileBoots
     },
     schemaVersion: USER_SETTINGS_SCHEMA_VERSION,
     error: null,
+    recovery: null,
   };
 }
 
@@ -128,6 +129,7 @@ function createUnavailableBootstrap(): StartupStorageFileBootstrap {
     data: null,
     schemaVersion: null,
     error: 'unavailable',
+    recovery: null,
   };
 }
 

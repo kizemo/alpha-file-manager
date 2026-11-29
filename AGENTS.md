@@ -257,6 +257,14 @@
 
 ### 2.2 与 upstream 的同步（2026-10-23 实测）
 
+> ⚠️ **2026-11-28 起，本节以下全部数字已失效（上游 force-push 重写了 git 历史）**。
+> fetch 输出 `+ a23c0e3c...719b2dd3 main -> upstream/main (forced update)`；旧 tip `a23c0e3c`（2026-11-11）**不是**新 tip 的祖先，共同祖先回退到 `0f723276`（**2021-05-25**）。
+> **现行数字**：`rev-list --left-right --count upstream/main...main` = **1456 / 1929**；upstream 侧非合并 commit **1416** 个。
+> **「上次同步以来上游变了什么」不能靠 commit 区间对比**（`a23c0e3c..719b2dd3` 返回 1456 条 = 两条链的并集，不是增量）⇒ **按日期切**：`git log --since=2026-11-11 upstream/main` = **39 个 commit**。
+> **判据不变**：`git cherry` 仍是错的（重写移植非 cherry-pick），仍须用 `node scripts/audit-upstream-port.mjs`（⚠️ 实际文件名 `.mjs`，注释里写的 `.cjs` 是错的）。
+> 完整现状与批次 83 计划见 `docs/handoff-2026-11-22-batch38-onedrive-readonly.md` **§六十**。
+> 以下 2026-10-23 的实测记录仅作历史留痕，**不要当作现状引用**。
+
 - **AFM 与 upstream 已深度分叉**：merge base 是 `4d788321`（2026-08-27）。AFM 领先 **251** 个 commit，upstream 领先 **23** 个。
 - **别用 GitHub compare 页的「148 个文件」判断差距** —— upstream 改的 148 个文件里 **89 个 AFM 也改过**（真冲突面），只有 59 个是 AFM 干净的。
 - **AFM 历史上做过两轮上游移植**（`6c709939` A 类「扩展安全加固」、`0f51ea60` B 类「连选/回收站确认/窗口状态/e2e 隔离」）。
@@ -1116,3 +1124,29 @@ Windows 会弹「找不到」错误框，而那个错误框又会被当成新对
   （重新序列化后必须与原文件逐字节一致才允许写入，否则中止）→ `--only version.json` 上传
   （脚本自带远端 md5+size 校验）→ **带 cache-busting 的公网回读**（`?_=<时间戳>`），
   比对公网 sha256 与本地 sha256。
+
+
+<!-- BEGIN RELAY-PORT -->
+## 自动接力（Relay）—— 硬规则
+
+本项目（sigma-file-manager）启用会话自动接力。状态机：`docs\relay.json`；通用协议：`docs\AGENT-RELAY.md`；本项目裁决：`docs\RELAY-ADAPTATION.md`（优先级高于通用协议，低于本文件其余家规）；装置：`docs\relay\start-relay.ps1`（启动器）+ `docs\relay\relay-lock.ps1`（互斥锁）+ `docs\relay\relay-spawn.ps1`（起环驱动，仅 CLI 运行时用）。
+
+### A. 启动：只在本项目内、由用户指令激活
+
+1. **激活触发**：仅当用户在**本项目会话**内明确下达「启动接力链 / 继续接力 / 自动推进」指令时才可起链。**禁止**由项目外的监督会话代起本仓库的链，也**禁止**为别的项目起链时把本仓库顺带拉进来（跨项目起链会落进私有 workspace，读不到仓库）。
+2. **起链必须走启动器**，不得手写 `session_create`：`pwsh -NoProfile -ExecutionPolicy Bypass -File "<仓库根>\docs\relay\start-relay.ps1" -Target "<目标批次>" -PlanDoc "<仓库相对路径的计划文档>" -MaxStages <N>`。启动器负责工作区校验、并发闸门、锁获取、台账初始化（只新建不覆写）、生成 `docs\relay\next-relay-prompt.txt`。
+3. **启动器退出码**：`0` 可起链（`content` = `docs\relay\next-relay-prompt.txt` 全文）；`2` 工作区非法；`3` 已有链在跑 / 存在 `in_progress` 阶段 / 台账耗尽或 blocked（**不得起环**，如实汇报）；`4` 锁拿不到（**不得起环**，另一会话正在跑）。
+4. **起环后转交锁**：拿到 `session_id` 立刻 `docs\relay\relay-lock.ps1 -Action adopt -SessionId <id>`；起环失败则 `-Action release`，不留死锁。
+5. **起环方式**：运行时 = `mcode`。Start the next link with the built-in `session_create` tool: pass only `agent_name` / `title` / `workspace_dir` (backslash absolute path) / `model` / `content`; never pass `effort` / `defer_first_turn` / `parent_session_id`. 起环参数、禁止字段与失败回滚一律以 `docs\relay\ACTIVATION-PROMPT.txt` 为准。
+
+### B. 每环自律
+
+6. 开工第一步读 `docs\relay.json`。`status != "running"` ⇒ 不接力，正常收尾。
+7. 本环身份 = `current_stage`；只允许写该阶段声明的写集，且必须先过 `docs\RELAY-ADAPTATION.md` 的并发检测。
+8. 锁的持有者每几轮跑一次 `docs\relay\relay-lock.ps1 -Action renew` 续心跳（TTL 默认 1800 秒）；超时未续视为环已死，后继会话 `acquire` 会回收并留 `.stale.*` 存证。
+9. `status == "running"` 且本环 acceptance 达成 ⇒ **回复用户之前**必须：先只追加方式回写 `relay.json`（本环 `status/session_id/model/tool_calls/finished_at` + `current_stage += 1` + `stages` 追加下一环），**回写前必须重读盘**，回读核对条数与署名；再按 §A.5 的起环方式起下一环（模型策略见 `docs\RELAY-ADAPTATION.md` 第 5 节），把返回的 `session_id` 回写 `next_session_id`；再 `relay-lock.ps1 -Action adopt -SessionId <新 id>` 转交锁。
+10. 命中人工验收点 / 停链条件 / 写集冲突 ⇒ 写 `status="blocked"` + `note`，**不起新会话**，停下等人，并 `relay-lock.ps1 -Action release` 释放锁。
+11. **终态口径**：全部阶段完成且 `blocked_on` 无未结项 ⇒ 写 `status="done"`（`current_stage > max_stages` 是完成信号，不是故障）；命中停链条件且尚未完成 ⇒ 写 `status="blocked"`。不得自行加长 `max_stages`。
+12. `docs\relay.json` 的 `status` 改成 `running` 只有人能做。**agent 不得自行起链** —— 唯一例外是满足 §A 全部条件（用户在本项目内明确指令 + 启动器放行 + 拿到锁）。
+<!-- END RELAY-PORT -->
+

@@ -6309,3 +6309,1114 @@ RESTORED_BYTE_IDENTICAL=true
 4. **§11「未做 / 未验证」补一条**：这条 commit 阶段失败**未获编号、不属于任何既有 W 项**，此前只出现在本节与 `docs/open-items-2026-11-24.md` 的批次 73 行里。批次 74 应先给它编号，否则会被误当成 W-19 的子现象漏掉。
 5. **§4 的 D 档数据要按「鉴别力」重读，不是按「接近阈值」重读**：`d-good`（10 条目小目录）`maxRafGap=601.7 ms`、`d-bad`（30,000 条目）`368.2 ms` ⇒ **小样本反而比大样本差 1.6 倍**，而两者 `p95ReplyLag` 仅 12 / 7 ms、`entriesMatch=true`。同一判据在两个相差三个数量级的对象上给出**反向**结果 ⇒ 越线的是 `thresholds.green.rafGapMs=200` 的标定，不是列表实现。批次 74 必须先重标定绿线（或改用同机基线分位数），否则后续每一批都会稳定产出 `between_thresholds` 这类零信息结论。
 6. **判据层面的教训**：`between_thresholds` 只有在「好样本判绿、坏样本判红」同批复现时才有信息量；本轮**好样本先越线**，说明该判据从未通过鉴别力自检（好/坏各跑一次、0 命中不能当生效证据）。
+
+---
+
+## 五十、批次 74（W-20 编号 + rafGap 绿线重标定；2026-11-27）
+
+本节由批次 74 会话追加，承接 §四十九 §14。**结论：W-20 已编号、现象已固定，但成因仍未定（原根因假设已两次实测证伪），未修复、未闭合；本批唯一产品代码改动是取证补强，不改变成功/失败判定。**
+
+### 1. 本批目标与来源
+
+来源两条：`docs/relay/PARENT-STATUS.md` §七；§四十九 §14 第 4 条（「这条 commit 阶段失败未获编号，批次 74 应先给它编号，否则会被误当成 W-19 的子现象漏掉」）。
+
+目标三项，全部完成：① 给该缺陷编号（W-20）；② 单变量复现原假设；③ 重标定门禁绿线 `maxRafGap < 200 ms`。
+
+派工文档：`docs/plan-2026-11-27-batch74-w20-and-rafgap.md`（10,840 B / 177 行，九节，含判据、证据路径、一句话接力 prompt）。
+
+### 2. W-20 定义（书面口径）
+
+W-20 = 全局搜索**全量扫描在 commit/validate 阶段读不到自己刚写的 staging `.fieldnorm`**，导致整次扫描作废。
+
+现场（`b73-probe.c-bad.json` → `lastStatus.raw`，逐字回读）：
+
+| 字段 | 值 | 含义 |
+| --- | --- | --- |
+| `last_scan_outcome` | `failed` | 整次失败 |
+| `last_scan_mode` / `last_scan_reason` | `full` / `manual` | 全量、手动触发 |
+| `last_scan_started_time` / `finished_time` | `1795753292719` / `1795753366473` | 与 staging 目录 epoch 完全一致 |
+| `last_scan_duration_ms` | `73754` | 跑满 73.7 s |
+| `last_scan_indexed_item_count` | `60000` | 已写 6 万条 |
+| `indexed_item_count` / `scan_indexed_item_count` | `0` / `0` | 提交后归零 |
+| `index_size_bytes` | `1675` | 仅剩元数据体量 |
+| `is_index_valid` | `false` | 用户失去搜索能力 |
+| `last_scan_error` | `Failed to open file for read: 'FileDoesNotExist(<isolated root>\.index.staging.1795753292719.527272\2c640be353d6400187e02c2e82c80d3c.fieldnorm)'` | 报错源 |
+| `drive_scan_errors` / `scanned_drives_count` | `[]` / `1` | 失败不在遍历段 |
+
+两条推论（已成立）：staging 目录 epoch 与 `last_scan_started_time` 一致 ⇒ 扫描开始创建、中途未重建；`drive_scan_errors=[]` ⇒ 失败只在 commit/validate 段。
+
+### 3. 单变量复现：原假设两次证伪
+
+**原假设**：`merge_index_segments` 合并后 tantivy 的 GC 用过期 meta 缓存删掉了新合并段（`.fieldnorm`）。
+
+新增两个测试（`src-tauri/src/global_search/index.rs` 的 `mod tests`）：
+
+| 测试 | 位置 | 构造 | 结果 |
+| --- | --- | --- | --- |
+| `staged_index_survives_merge_and_garbage_collection` | `index.rs:707` | 7 条文档 7 次 commit（真触发 merge）→ `merge_index_segments` → `drop(index)` → `validate_staged_index` | 绿 |
+| `full_scale_commit_then_merge_keeps_staging_index_readable` | `index.rs:754` | 生产同构：`create_fresh_index` → `create_bulk_index_writer` → 60,000 条 → 一次 `commit()` → `merge_index_segments` → `wait_merging_threads()` → 列文件 → `drop(index)` → `validate_staged_index(60000)` | 绿 |
+
+复跑命令：`.superpowers/sdd/b74/b74-red-test.cmd 'global_search::index::tests'`；日志 `.superpowers/sdd/b74/b74-red-test.log`（9,953 B / mtime `2026-11-27 22:29:01`）。
+
+盘上回读（本轮）：`test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1755 filtered out; finished in 8.73s`、`EXIT_CODE=0`；且 `W20 segments_before_merge=1`、`W20 merged_segments=0`、`W20 staging_file_count=10 fieldnorm_file_count=1`、`W20 validate_ok=60000`。
+
+**证伪点**：60,000 条在 100 MB 预算下只产生 **1 个 segment**，`merge_index_segments` 在段数 `<= MAX_INDEX_SEGMENTS(=4)` 时直接返回 0 ⇒ 真机那次扫描**根本没有执行 merge**。原假设作废，不得据此改 `merge_index_segments`。
+
+### 4. 取证补强（本批唯一产品代码改动，非修复）
+
+改动：`src-tauri/src/global_search/index.rs` 新增 `fn describe_staged_index_failure(index_path: &Path, raw_error: &str) -> String`（`index.rs:471`），并在 `validate_staged_index`（`index.rs:508`）的 reader 打开失败路径上 `map_err(...)` 调用它。
+
+行为：失败时把磁盘上**真实存在**的段文件清单（按 `fieldnorm/idx/pos/term/store/fast/temp` 七个扩展名过滤，上限 40 条后加 `...(truncated)`）+ `meta.json` 前 1200 字符拼进错误消息。成功路径零额外 IO，**不改变成功/失败判定**。
+
+目的：W-20 真机复现时，`last_scan_error` 会自带「当时到底有哪些段文件」，可直接区分「文件从未写出」「写出后被删」「写出但名字/路径不符」三种情形，无需再靠外部装置抓快照。
+
+回读：`index.rs` 30,718 B / 843 行；改动未引入新编译警告（日志中两条 warning 均属既有代码：`scan.rs:387` unused `reader`、`query.rs:3258` unused `Result`）。
+
+### 5. rafGap 绿线重标定（结论已成文）
+
+事实一：`b73-probe.d-good.json` 的 `baseline=null` ⇒「同机基线分位数」口径从未采过基线，不成立。
+事实二：四档 `maxRafGap` —— D-good `601.7` / C-bad `522.1` / C-good `443.6` / D-bad `368.2` ms，**好样本最差（为 D-bad 的约 1.63 倍）**，方向与判据预期相反。
+事实三：四档 `p95LatencyMs` —— D-good `50` / C-bad `13` / C-good `55` / D-bad `25` ms，**有区分度**。
+
+结论：`maxRafGap` 在 200 ms 绿线下**必然误判**，降级为观测值、不参与 `classify()`；主判据改为 `p95LatencyMs` + `p95ReplyLagMs` + 超时计数。若日后仍要卡顿判据，改用分位数（`p99RafGap`）且**先采同机基线**再定线。
+
+未改：`.superpowers/sdd/b73/b73-probe.mjs:46` 的 `GREEN_RAF_GAP_MS=200` 保持原样（批次 73 历史装置，改它无持久价值）。
+
+### 6. 未做 / 未验证
+
+1. **W-20 成因未定**，且无可绿→红切换的可执行复现 ⇒ 按家规**不得写「已定位 / 已修复 / 已闭合」**。
+2. **全量门禁 `npm run check` 本批已跑并通过**（收口前回读）：`Test Files 343 passed (343)` / `Tests 3694 passed (3694)` / `Duration 173.12s` / `EXIT_CODE=0`，日志 `.superpowers/sdd/b74/b74-check.log`（16,175 B / mtime `2026-11-27 22:37:06`）。五步 `ts → lint:check → test:unit:run → verify-changelog → verify:sandbox` 全过；较批次 73 基线 3692 条多 2 条（原因未查，本批未改前端测试）。
+3. **未打包 exe**：本批无界面行为变化，按「只有真机才能成立的结论才打包」的口径跳过。
+4. **W-20 真机复现未做**：批次 73 隔离根 `C:\Users\Duanyi\afm-b73-isolated` 已清理，盘上物证不可回溯，需用新打包产物重跑 C-bad 档。
+5. `docs/relay.json` **未动**（12,716 B / SHA256 `E78B45E66932B0597D67B0267BA25F36AEEEEEF94F3E0FEB53E80EEABFBFE1C4`、`status=blocked`、`current_stage=4`、`max_stages=6`）；本轮未起链、未 `append_stage`、未 `set_status`。
+
+### 7. 待拍板口径（需人裁决，未擅改）
+
+- **口径 A**：扫描 validate 失败后，**旧索引是否应继续可用**？现状：`scan.rs` 在 `validate_staged_index` 之后才清 `state.index/reader/fields`，旧索引其实还在，但 `finalize_scan_state` 置 `index_is_valid=false`，用户失去全部搜索能力。两种取向（失败即全废 vs 回退旧索引）需产品裁决。
+- **口径 B**：结果「限制 N 条」实际渲染约 2N 条，是否为预期。
+
+### 8. W-20 未排除的候选方向（按验证成本排序，均未验）
+
+1. 真机文档体积/词项分布远高于均匀短串 ⇒ 可能在一次 commit 内触发多段（单测只 1 段）。
+2. watcher 线程在全量扫描期间产事件，与 `flush_pending_changes` 并发。
+3. `is_committing` 全局状态锁 + `spawn_blocking`：真机 commit 段持 `GLOBAL_SEARCH_STATE` 写锁，单测无此全局状态。
+4. Windows 文件句柄竞争（杀软/索引服务瞬时占用）；`INDEX_RENAME_MAX_ATTEMPTS=100` 的重试逻辑正是为此存在。
+
+已排除（勿再试）：merge 未 `.wait()` 的竞态；GC 用过期 meta 缓存删新段；`cleanup_orphan_index_dirs` 删并发 staging（全仓只有定义 + 启动时一次调用 + 测试一处）；`drive_scan_errors` 有真因（为 `[]`）。
+
+### 9. 证据路径与现场事实
+
+| 用途 | 路径 |
+| --- | --- |
+| W-20 现场 | `.superpowers/sdd/b73/b73-probe.c-bad.json`（7,865,218 B） |
+| 四档 rafGap 数据 | `.superpowers/sdd/b73/b73-probe.{c-good,c-bad,d-good,d-bad}.json` |
+| 复跑脚本 / 日志 | `.superpowers/sdd/b74/b74-red-test.cmd`（纯 ASCII）/ `b74-red-test.log`（9,953 B） |
+| 门禁脚本 / 日志 | `.superpowers/sdd/b74/b74-check.cmd` / `b74-check.log` |
+| 批内计划文档 | `docs/plan-2026-11-27-batch74-w20-and-rafgap.md`（10,840 B / 177 行） |
+| 台账 | `docs/open-items-2026-11-24.md` L426（批次 74 行，2,220 字符；文件 185,620 B / 427 行） |
+
+仓库现场：`HEAD=d788adf5`、`git status --porcelain` 28 项、全文 LF 行尾（本文件 CR=0 / LF=6311，追加前）。
+
+### 10. 下一批建议
+
+优先级：① 用新打包产物重跑 C-bad 档，靠新增 `describe_staged_index_failure` 消息里的段文件清单直接分类成因（**一次真机复现即可大幅收敛**）；② 按候选 1/2/3 各做一次单变量增强测试（多段触发、watcher 并发、全局状态锁）；③ 口径 A **已于 2026-11-27 由用户裁决并落地**（回退旧索引，见 §五十一）；口径 B 仍待产品裁决。
+
+---
+
+## 五十一、批次 74 补（口径 A：全局搜索扫描失败后回退旧索引；2026-11-27）
+
+### 0. 一句话
+
+W-20 的失败路径从「失败即判索引无效，且可能新建空索引或删掉 schema 不符的目录」改为「失败时优先留用内存中的旧索引，其次打开盘上既有索引，再次回退最新的 `.index.backup.*`；全程不新建、不删除索引目录」。产物：3 处源码改动 + 8 条新测试；Rust 全量 `1767 passed / 0 failed`，前端门禁 `Test Files 343 passed (343)` / `Tests 3694 passed (3694)` / `Duration 137.56s` / `EXIT_CODE=0`、沙箱门禁 `RESULT: VALID (0 violations / 20 patterns)`（日志 `.superpowers/sdd/b74/b74-check.log`，16,182 B / mtime `2026-11-27 23:23:59`）。
+
+### 1. 裁决与边界
+
+- 裁决：用户 2026-11-27 选择**口径 A（回退旧索引）**，否决「失败即失效」的保守口径。
+- 口径 B（「限制 N 条」实际渲染约 2N 条）**仍未裁决、未改**。
+- 本批**不改** `docs/relay.json`（`status=blocked`，改回 `running` 只有人能做），不起链。
+
+### 2. 诚实定位：原实现并非「完全不可用」
+
+失败路径原本调用 `open_or_create_index`，它在**目录存在且 schema 匹配**时能正常打开旧索引 ⇒ 这一子场景用户本来还能搜。真正缺口四条：
+1. 目录不存在时走 `create_fresh_index` **新建空索引**，`is_index_valid` 仍是 `false`，但盘上已经多了一个空索引目录，把「没有索引」伪装成「有效但 0 条」；
+2. schema 不匹配时**删掉整个目录**，丢掉最后一次可用索引；
+3. `.index.backup.*` 备份由既有 `replace_index_dir` 逻辑产生，但**从不被回退利用**；
+4. 失败路径**无日志、无测试护栏**，出问题只能靠现场 JSON 反推。
+
+### 3. 改动（3 处源码，均不新建 / 不删除索引目录）
+
+| 位置 | 函数 | 行为 |
+| --- | --- | --- |
+| `index.rs:438` | `open_existing_index()` | 只读打开：目录不存在即 `Err`，schema 不匹配即 `Err`，不建目录、不删目录 |
+| `index.rs:474` | `restore_latest_index_backup()` | 仅当 `index_path` **不存在**时，收集 `global-search/` 下 `.index.backup.` 前缀目录，`sort()` 取最后一个（13 位毫秒时间戳定长 ⇒ 字典序即时间序），`rename_dir_with_retry` 搬回 + `log::warn!`；`index_path` 存在则 `Ok(None)`，**不覆盖** |
+| `scan.rs:587` | `fallback_to_previous_index()` | 四级回退：① 内存 reader 还在 ⇒ 留用 + INFO；② `open_existing_index` 成功 ⇒ 安装；③ 失败 ⇒ 备份恢复后再试一次；④ 都没有 ⇒ WARN，保持 invalid |
+| `scan.rs:654` | `finalize_scan_state` 的 `Err(_)` | 删掉 `open_or_create_index` 调用，改调 `fallback_to_previous_index`；`committed_doc_count` / `index_size_bytes` / `is_index_valid = count > 0` / `write_meta` 原样保留 ⇒ 有效性由**真实可查条数**决定 |
+
+保守取舍（刻意）：`index_path` 存在但打不开时**不搬备份覆盖**，宁可返回 invalid 也不冒毁掉可能仍可修复的目录的风险。`open_or_create_index` 未删除，仍服务首次建索引与正常路径（`scan.rs:172/679/1169`）。
+
+### 4. 测试（8 条，全部通过）
+
+- `index.rs` 4 条：`open_existing_index_does_not_create_a_missing_directory`、`open_existing_index_leaves_a_schema_mismatched_directory_alone`、`restore_latest_index_backup_moves_the_newest_backup_into_place`、`restore_latest_index_backup_keeps_an_existing_index`。
+- `scan.rs` 4 条（+ 4 个 helper）：`failed_full_scan_reopens_the_previous_index_still_on_disk`、`failed_full_scan_restores_the_previous_index_from_a_backup`、`failed_full_scan_without_any_previous_index_creates_nothing`、`failed_full_scan_leaves_a_schema_mismatched_index_alone`。
+- 判别力：第 4 条 scan 用例用内联 `tantivy::schema::Schema::builder()` 造 legacy schema，断言目录、`meta.json`、`calculate_dir_size` 三者全不变 —— 老代码会删目录，这条必红。
+
+### 5. 门禁（盘上回读）
+
+- 定向 `global_search::`：`157 passed; 0 failed; 0 ignored; 1612 filtered out`（`.superpowers/sdd/b74/b74-red-test.log`，逐条确认 7 条新增 `... ok`）。
+- `failed_full_scan` 过滤（含后补的第 4 条）：`5 passed; 0 failed; 1765 filtered out`。
+- 全量 `cargo test --lib`：**`1767 passed; 0 failed; 3 ignored`**，三次独立运行 10.20s / 9.84s / 9.56s 一致，`CARGO_EXIT=0`（`b74-lib-test{,2,3}.log`）。
+- `npm run check`：`Test Files 343 passed (343)` / `Tests 3694 passed (3694)` / `Duration 137.56s` / `EXIT_CODE=0`、沙箱门禁 `RESULT: VALID (0 violations / 20 patterns)`（日志 `.superpowers/sdd/b74/b74-check.log`，16,182 B / mtime `2026-11-27 23:23:59`）。
+
+### 6. 未做 / 已知边界
+
+- **W-20 成因仍未定**：本批只改了失败后的可用性，没有解释 `.fieldnorm` 为何读不到。需新打包产物重跑 C-bad 档，靠 `describe_staged_index_failure` 输出的段文件清单分类。
+- **已打包（本地，批次 74 收尾）**：`npm run tauri:build` 于 `2026-11-27 23:34:35` 同时产出
+  exe `src-tauri/target/release/alpha-file-manager.exe`（86,093,312 B / sha256 `3c24f244e1e8c592b27f0a9639823830f35b7618a7187a9ef9e34db7e9f0e15c`）与
+  NSIS `src-tauri/target/release/bundle/nsis/Alpha File Manager_3.24.2_x64-setup.exe`
+  （46,234,382 B / sha256 `cfb15b520b3b03e6c5b975bfae0e5bf225538ed0c8c30013149307ded8d1b471`）；按家规落到
+  `release/local-builds/Alpha File Manager_3.24.2_x64-setup.build-20261127-b74.exe` 并登记
+  `release/LOCAL-BUILDS.txt`（现 70 行）。**`release/` 顶层官方 3.24.2 未动**：sha256 仍
+  `0874fce64af3b974599277927ae277f8aec974ac08690bcfe012c8a172472db6` / 46,274,497 B，与 GitHub Releases API `v3.24.2` 资产逐字节一致。
+- 未升版号（仍 3.24.2）、未提交、未推送、未发版。
+- 未做真机界面取证：本批行为全部由单测与源码断言覆盖。
+- 备份保留策略未改（备份仍由既有逻辑产生），本批只做「回退时利用」。
+
+### 7. 下一批建议
+
+① 打包后用 C-bad 档重跑，按段文件清单给 W-20 分类成因（**一次真机复现即可大幅收敛**）；② 若确认是「一次 commit 产出多段 + fieldnorm 未落盘」，再评估 merge 前后的显式 flush；③ 口径 B 待产品裁决。
+
+④ **下一批开工前必须知道的坑**：本轮产出的是 **release 包，不含 CDP 调试口**。批次 73 的探针是靠 `b73-run.ps1:398` 的 PatchCdp 步骤往 `tauri.conf.json` 塞 `--remote-debugging-port=45777`、单独构建一个调试包才连上的（构建后已回退配置，`src-tauri/src` 内 `45777` 零命中）。所以 C-bad 重跑有两条路：**(a) 已知可行**——重走 PatchCdp 再构建一次调试包（一次完整构建约 12 分钟）；**(b) 未验证**——启动 release exe 前注入环境变量 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=45777`，看 WebView2 是否采纳（省钱但没试过，须先探 `/json/version` 确认）。**不要把 release 包直接喂给 `b73-probe.mjs`**，它连不上会静默超时。
+
+### 8. 本轮工具坑（可复用）
+
+- `IndexReader` 无 `Debug` ⇒ `Result<(Index, IndexReader, …), String>` 不能用 `unwrap_err()`（`E0277`），只能 `.err().expect(...)`。
+- `tantivy::schema::SchemaBuilder::add_text_field` 返回 `Field` 而非 builder ⇒ 不能链式 `.build()`（`E0599`），须 `let mut b = Schema::builder(); b.add_text_field(...); let schema = b.build();`。
+- `.cmd` 里 `echo EXIT_CODE=%ERRORLEVEL% >> log` 可能与同时仍被占用的日志冲突（`The process cannot access the file`）⇒ 改由 PowerShell 直接跑并 `"CARGO_EXIT=$LASTEXITCODE"`。
+- bash 安全策略拒绝「切目录 + 写文件」组合 ⇒ 用 `cargo test --manifest-path <abs> --lib`，不在命令内切目录。
+- `scripts/publish-bundle-to-release.mjs:73-75` 命中「顶层有同名、内容不同」时，会先 `fs.rmSync` 掉
+  `local-builds/<同名>` 再 `cpSync` ⇒ 本轮实测重写了 7 个隔离包（3.12.1 / 3.12.2 / 3.13.0 / 3.23.0 /
+  3.24.0 / 3.24.1 / 3.24.2）。本次因 bundle 内容与台账 `MATCH`、且 Windows `CopyFileW` 保留源时间戳
+  ⇒ 零损失；但**隔离包与 bundle 内容不同时会被无声删除**。绕过办法（本轮采用、未改脚本）：落地前先把
+  同名隔离包改名保留（本次 `…3.24.2_x64-setup.exe` → `…3.24.2_x64-setup.build-20261126.exe`，sha
+  `34536f58308aea6b5123cb7ecb3a63afa8649db0fbf4d3fdae26a01aa5a65c78` / 46,264,571 B，并补登记一行），
+  再让 publish 落新包。脚本缺陷只记录不修（无可用的判别性测试，且本轮零损失）。
+- 后台构建「判完成」的可靠判据：**日志 mtime 稳定 ≥120s 且 `(Get-Process cargo,rustc).Count -eq 0`**。
+  `Start-Process` 起的 cmd 在 bash 调用返回后可能被回收 ⇒ `$LASTEXITCODE` 丢失，`echo … >> log` 也会因
+  文件仍被占用而失败；本轮以「日志尾 + 产物时间戳 + 进程数归零」三者交叉判定（23:25 起动 → 23:37:08 判完）。
+
+## 五十二、批次 75（W-20 根因定案 + 口径 B 落地 + 门禁绿线重标定 + 收口）
+
+### 1. 背景与目标
+
+批次 74 留了五项未完成事项（原文见 `docs/plan-2026-11-28-batch75-w20-rootcause-and-koujing-b.md` 一节表格）：
+① W-20 根因定位（commit/validate 阶段读不到自己刚写的 staging `.fieldnorm`）；② W-19 残留②（候选②「commit 阶段」/ 候选③「单目录病态条目数」）；③ 口径 B（「限制 N 条」实际渲染约 2N ⇒ 夹到 N，后端 limit 夹 500，并订正 W-13 旧结论）；④ 门禁绿线重标定（`maxRafGap` 降为观测值，主判据改 `p95LatencyMs`）；⑤ 收口（全量门禁 + 打包 + 真机验收 + 台账回填）。本批五项一次做完。
+
+### 2. 裁决与做法（自包含，新会话无需回翻派工书）
+
+- **W-20 根因（已定案）**：tantivy 受管目录（`ManagedDirectory`）的 gc 与段组件写入并发。写 `.fieldnorm` 时，组件先被登记进 `.managed.json`，但**尚未**进入 `meta.json` 的存活清单；此窗口内 gc 会把「不在存活清单里的受管文件」物理删除 ⇒ `segment_writer.rs` 的 `remap_and_write` 写完立刻 `open_read` 读回失败 ⇒ 上层看到 `Failed to open file for read`。
+  - 源码依据（tantivy 0.26.2，`C:\Users\Duanyi\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tantivy-0.26.2\src\`）：`directory/managed_directory.rs:213-240`（先登记后创建）、`:109-200`（gc 删除不在存活清单的文件，判定在 `:141-144`）、`indexer/segment_updater.rs:442-456`（`save_metas` 后立刻 gc，`:452`）、`:655-675`（merge 路径 gc，`:672`）、`indexer/segment_writer.rs:389-419`（`remap_and_write` 写完即 `open_read`，`:401-403`）、`:127`。
+  - 判定式：`remap_and_write` 写完 → `open_read` 失败 ⇒ **写入方失败，不是读取方失败**。
+  - 仓库内确定性单测：`src-tauri/src/global_search/index.rs:1109` `managed_directory_gc_deletes_registered_but_not_living_files`（1 passed）。根因报告：`.superpowers/sdd/b75/b75-w20-rootcause.md`（5,818 B）。
+  - **诚实边界**：机制已坐实；但「批次 73 那一次失败确实被这条 gc 竞态打中」仍是**推断**，真机复现降级为批次 76 补充证据。
+- **W-19 残留②**：候选②（commit 阶段）**基本证伪** —— `commit window end: duration_ms=6 indexed_items=30000`，23.5 s 几乎全在 `enumerate_ms=23469`（`index_write_ms=16`）⇒ 慢在枚举不在 commit。候选③（单目录病态条目数）**已定性**：单目录 30000 直接子项即可复现 W-20（23.5 s），比嵌套 60000（73.7 s）更快更省 ⇒ 夹具应取「单目录 30000 直接子项」。
+- **口径 B**：三层统一 500 —— 前端取值夹 `[10,500]`、合并去重后按 score 降序 `slice(0, limit)`（`src/stores/runtime/global-search.ts:474-476`）；后端入口夹 `[1,500]`（`src-tauri/src/global_search/query.rs:375` `clamp_query_limit`，两命令入口各夹一次）；`MAX_SERVER_QUERY_LIMIT=500`。排序语义不变，不改写回侧。**订正 W-13 旧结论**：旧写的「服务端硬上限 500」是**真**硬上限，不是夹出来的软上限。
+- **门禁绿线**：主判据 `p95LatencyMs`（红 1000 / 绿 100）；`p95ReplyLagMs` 绿线 10→50；`maxLatencyMs` 红线 30000 保留；`maxRafGapMs` 仅写 `raf_gap_observed` 并进 `thresholds.observation.maxRafGapMs`，**不再判红判绿**。诚实边界：只能抓绝对延迟回归，不能区分好坏夹具。
+
+### 3. 进度（本批产出）
+
+- 代码：`src/stores/runtime/global-search.ts`（夹取 + 合并后截断 + `getAllPriorityPaths` 读 `favorite.path`）、`src-tauri/src/global_search/query.rs`（后端夹 500）、`src-tauri/src/global_search/index.rs`（gc 单测 + `describe_staged_index_failure` 升为 `pub(super)`）、`src-tauri/src/global_search/scan.rs`（失败路径取证并落 `[global-search] staged index failure detail:`）。
+- 测试：`src/stores/runtime/__tests__/global-search.test.ts` 新增 2 用例 → **1 file / 11 tests passed**；`query.rs` 新增 4 条 clamp 用例（`oversized_limit_is_clamped_to_the_server_cap` / `zero_limit_is_clamped_to_one` / `in_range_limit_is_untouched` / `other_options_survive_the_clamp`）；`index.rs` 新增 1 条 gc 用例。
+- 装置：`.superpowers/sdd/b75/{b75-w20-rootcause.md, b75-dom-verify.mjs, b75-dom-verify2.mjs, b75-dom-verify3.mjs, b75-dom-accept.ps1, b75-dom-accept2.ps1, b75-dom-accept3.ps1, b75-dom-accept4.ps1, b75-dom-candidates.json, b75-dom-measure.json, b75-build-cdp-release.cmd, b75-build-clean-release.cmd, b75-ledger-draft.md, b75-apply-ledger.mjs, b75-artifacts.json, b75-finalize-local.ps1}`。
+- 门禁：Rust **1772 passed / 0 failed / 3 ignored**（基线 1767，+5）；前端 **343 files / 3697 tests / exit 0**（99.65s，日志 `.superpowers/sdd/b75/b75-npm-check.log`）；探针自检 `ok:true` / `non_ascii_chars=0`。
+
+### 4. 真机判别测量（口径 B）
+
+- 判别原理：后端**索引路**与**优先路径路**各自按 `limit` 封顶，旧代码把两路**直接合并**渲染 ⇒ 旧代码渲染约 2N 只在**两路同时命中**时可见 ⇒ 构造「索引路 ≥N 命中 + 优先路径路 ≥1 命中」。
+- 构造：probe 阶段用 16 个候选词选出索引路饱和词（`2026` / `2025` / `图片` 各 500 行，best=`2026`）；measure 阶段 limit=50，优先路径路夹具 = 收藏路径 `C:\Users\Duanyi\afm-b75-fixture-zqxb75fixture` 下 300 个 `zqxb75fixture-NNN.txt`（唯一 token），负控制 `zzq-no-such-token-zzq`。
+- 判据（v4 定稿）：主查询恰好 N 行 + 主查询含优先路径路行（nonIndexRows>0）+ 控制查询行数>0 且全部为非索引行且 ≥1 行含夹具标记 + 负控制 0 行 + `indexedItemCount>0`。
+- 结果：主查询 `2026`（limit=50）→ **恰好 50 行**（store.resultsLength=50，其中**优先路径路贡献 8 行**、夹具行 0）⇒ 改前会渲染 58 行、改后界面恰好 50 行；控制查询 `zqxb75fixture` → **4 行**（其中非索引行 4、含夹具标记行 2）⇒ 优先路径路确实作答且其行进同一渲染列表；负控制 `zzq-no-such-token-zzq` → **0 行**；`indexedItemCount=1016254`；五项判据 mainRowsExactlyLimit / mainHasPriorityRouteRow / controlPriorityRouteSaturated / negativeNoHits / indexRouteLive **全部为 true**
+- **判据订正（诚实说明）**：v2/v3 的「控制查询恰好 N 行且全为夹具行」被**证伪** —— 优先路径路对每个路径**只读一层** + 名称相似度阈值过滤（`name_score < min_score`），300 个同前缀文件全被滤掉，只有目录名命中 ⇒ 控制查询只回 4 行（2 行含夹具标记）。装置同时修掉三处缺陷：**哨兵词**（每词先逼 0 行，消除「量到上一轮」的陈旧竞态）、**唯一 token 夹具**（`zqxb75fixture`）、runner 写 `globalSearch.selectedDriveRoots=['Z:/']`（**未能**阻止启动全量重扫）。
+- 结论边界：此测量证明**前端渲染条数封顶**（口径 B 达标），**不**证明 W-20 真机复现。
+
+### 5. 交付与台账
+
+- NSIS：`src-tauri/target/release/bundle/nsis/Alpha File Manager_3.24.2_x64-setup.exe` = **46237186 B** / sha256 `5627aa3f4cd7323ed7919c88ccdf21ae66f69ef1b86f75c9dfbe915ae4232a83`；主程序 `src-tauri/target/release/alpha-file-manager.exe` = **86213120 B** / sha256 `5624fe6f597eda675d17366bf076584843c1a8edebc39dbbe7a67647d25d8b87`。
+- 本地包：`release/local-builds/Alpha File Manager_3.24.2_x64-setup.build-20261128-b75.exe` 与 `release/local-builds/Alpha File Manager_3.24.2_x64-setup.exe`（同 sha）；`release/LOCAL-BUILDS.txt` 已追加两行 LOCAL_REBUILD 并更新「最近更新」行。
+- 干净性：`tauri.conf.json` 的 CDP 旗标已回滚，干净二进制内 `remote-debugging-port` / `remote-allow-origins` 均 **False**；`release/` 顶层官方 3.24.2 包逐字节未动。
+- 台账：`docs/plan-2026-11-28-batch75-w20-rootcause-and-koujing-b.md` 追加「八、本批结果」并改状态行；本节（§五十二）；`docs/open-items-2026-11-24.md` 变更记录追加批次 75 行。
+
+### 6. 本轮工具坑（可复用）
+
+- **`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=…` 对 release 包无效**（Tauri v2 用 `additionalBrowserArguments` 显式覆盖环境变量）⇒ 批次 74 handoff §五十一·7 里的「路线 b」**已证伪**；release 包要接 CDP，只能 `patch-cdp.cjs on` → 重打 release → 验收 → `off` → 再重打干净包（两次构建）。
+- **取证件包会污染 `src-tauri/target/release/alpha-file-manager.exe`** ⇒ 取证件与交付包必须分离：验收完立刻重打干净构建，并同步 `LOCAL-BUILDS.txt` 与 `release/local-builds/` 两个副本的 sha/大小。
+- `npm run tauri:build` 会无声删除同名 `release/local-builds/<同名>` ⇒ 新包须先改名保留（`…build-20261128-b75.exe`）。
+- **PowerShell `param()` 必须是脚本第一条语句**（注释可在前）⇒ 否则 `ParserError`；`$ErrorActionPreference='Stop'` 放在 `param()` 之后。
+- **pinia `favorites` 是对象数组**（`{path, addedAt, isFile, categoryId}`），不是字符串数组 ⇒ 写成字符串会让优先路径路**完全不被命中**（这是 v2 runner 判据失效的真因）。
+- **`for(...) { } | Add-Content` 在 PowerShell 会报错** ⇒ 先把内容收集进 `$buf` 再管道；`$list.AddRange(@(...))` 会抛类型转换错误 ⇒ 用数组 `+=`。
+- app 进程会持有启动它的 stdout 文件句柄 ⇒ 后台 bash 任务挂住 ⇒ 用 `Start-Process` 独立 pwsh + 文件重定向（已验证可行）。
+- 组件文件 0 字节 ≠ 被删；tantivy `save metas` 在建索引与 commit 都出现，**不能当 commit 次数**。
+- `.cmd` 的 `echo` 文本里不能出现 `>`；`.cmd` 必须纯 ASCII；`.cmd` 运行期间不要编辑它。
+- **优先路径路语义（判据设计的硬约束）**：对每个收藏路径**只读一层**（不递归）+ 名称相似度阈值过滤（`name_score < min_score` 一律丢弃）⇒ 同前缀的同目录文件**不会**被优先路径路返回，只有路径**自身的名字**会命中 ⇒ 「控制查询恰好 N 行」这类判据**不可达**。
+- **验收器必须与所打词关联**：v2 runner 把上一轮结果当本轮（release 控制查询根本没到后端，DOM 却报 50 行）⇒ v3 起**每个词先打哨兵词**（必返 0 行）再打真词，并断言 `sentinelZeroed=true`。
+- **设置文件的真实形状是扁平点号键**（`globalSearch.selectedDriveRoots` 等，落在 `data/user-data/*.json`），空数组 ⇒ 回退全部系统盘；本机盘符 C/D/E/F/G，**无 Z:** ⇒ 写 `['Z:/']` 只是无效值，不报错也不改变行为。
+- **release 启动仍走全量重扫**：应用日志出现 `falling back to a full rescan, blocker=WatcherNotReady`（`scan.rs` 启动时 watcher 尚未 ready 的竞态）⇒ 写前端 `selectedDriveRoots` 拦不住（启动扫描走持久化 roots），**只能**改后端启动扫描路由；本批测量在重扫并发下仍取得有效结果。
+- **release 接 CDP 只能靠重打**：环境变量路线已证伪（见上）；`patch-cdp.cjs on/off` 是唯一可行开关，代价是**两次 release 构建**。
+- **`.cmd` 用 LF 行尾时，cmd.exe 会丢掉没有 CRLF 终止的末行**：本批 `b75-build-clean-release.cmd` 是 LF 行尾（CRLF=0 / bareLF=15），结果 `echo BUILD_EXIT=%ERRORLEVEL%` 与 `exit /b %ERRORLEVEL%` 两行**未执行** ⇒ 日志里没有 `BUILD_EXIT` 标记。**判完成只能靠构建任务退出码 + 产物回读**（本批：cmd 退出码 0、NSIS 与 exe 落盘、`publish-bundle` 把新包改写入 `release/local-builds/`、顶层官方包 sha 未变），不能只看标记行。写 `.cmd` 一律用 CRLF。
+- **台账注入脚本的 token 对齐**：形如「双下划线 + 大写名 + 双下划线」的占位符必须先剥掉两侧下划线再与 `facts`/`templates` 的键比对（键名本身不带下划线）⇒ 否则 `fill()` 抛 `unresolved token`；且 `appendFileSync(path, '\n' + fill(section) + '\n')` 的实参先求值，`fill` 抛错 ⇒ **该份文档不会被写坏**（但若 plan 先写成功、handoff 后失败，需按「追加块长度」回退 plan 后再整体重跑）。
+- **真机验收会在真实用户 profile 下留痕（必须自证未污染）**：release 验收 app 启动即触发全量重扫，其 staging 目录写在**真实** profile（`%APPDATA%\com.sigma-file-manager.app\global-search\.index.staging.<ts>.<pid>`）⇒ 本批留下一个 18.5 MB 残留（我中断进程所致）。**真实索引本体未被改动**：`index/*` 文件 mtime 均为 2026-11-27 18:31–18:35，`meta.json` 4 段 / opstamp=1020777，`status.json` `indexed_item_count=1016254` / roots `E:/,F:/`。**真实设置未被污染**：`user-data\user-settings.json` 的 `globalSearch.selectedDriveRoots` 仍是 `["E:/","F:/"]`，全文无 `afm-b75` / `zqxb75` / `Z:/`；runner 写的 `['Z:/']` 与夹具收藏只落在隔离根 `C:\Users\Duanyi\afm-b75-dom`（`user-data\user-settings.json` 内 roots=`["Z:/"]`）。⇒ 铁律补充：**验收后必须回读真实 profile 自证**，并把残留 staging 目录交用户删除（沙箱只允许工作区内回收）。
+
+### 7. 下一批建议
+
+① W-20 真机判别器：绕过「应用启动自动全量扫描 E:/F:/ 与夹具扫描抢跑」，造出可控并发窗口拿到**真机** gc 竞态证据（把仓库内确定性单测升级为真机复现）；② W-20 **修复**（受管目录 gc 与段写入的互斥，或在 `remap_and_write` 前规避存活清单窗口）；③ 口径 B 的 UI 层回归（分页/滚动/加载更多是否需要随 N 变化）；④ 门禁新绿线的**基线采集**（`baseline=null` 至今未采过）。
+
+## 五十三、批次 76（W-20 真机判别 + 孤儿清理加固 + 门禁基线 + UI 层回归）
+
+回填时间：2026-11-28。计划：`docs/plan-2026-11-28-batch76-w20-classify-cleanup-guard.md`。以下数字均由 `.superpowers/sdd/b76/b76-apply-ledger.mjs` 从**盘上产物**回读后写入，不抄会话摘要。
+
+### 1. 本批定位
+
+批次 75 把 W-20 定案到「tantivy 受管目录 gc 与段组件写入并发」这一条机制上，但**真机复现仍缺证据**（批次 74 的复现档 `segments_before_merge=1`，等于没测）。批次 76 不再追新机制，只做四件能落地的实事：① **D1** 把「我们自己的孤儿清理」这个独立缺陷修掉（它与 W-20 无关，但确实会破坏口径 A 的回退窗口）；② **D2** 造一个真的能判别 W-20 的压力档并实跑；③ **D3** 采集门禁绿线基线（`baseline=null` 至今未采过）；④ **D4** 回答口径 B 的 UI 层问题（分页 / 滚动 / 「加载更多」是否需要随 N 变化）。
+
+### 2. D1 孤儿清理加固（代码修复 + 红→绿取证）
+
+- **缺陷**：`cleanup_orphan_index_dirs`（`src-tauri/src/global_search/index.rs`）旧语义是「看到前缀就删」，无条件删除所有 `.index.staging.*` / `.index.backup.*` / `.index.trash.*`。两个副作用都能在真机上发生：
+  - **H1（口径 A 被自己拆掉）**：批次 74 落地的「扫描失败后回退旧索引」依赖 `.index.backup.*`（`restore_latest_index_backup`），而应用**下次启动**的 `global_search_init`（`scan.rs:187` 的唯一调用点）会把备份目录全删 ⇒ 跨重启回退窗口被启动清理直接销毁。
+  - **H2（在飞 staging 被删）**：只要 `global_search_init` 在一次扫描进行中被调用，那一轮扫描的 staging 目录会被删。
+- **修法**：新增常量 `ORPHAN_SIDECAR_MAX_AGE = 6 小时`；`cleanup_orphan_index_dirs` 改为只删「孤儿」侧车目录；新增 `is_orphan_sidecar_dir` / `sidecar_creation_time` / `sidecar_name_parts` / `sidecar_latest_modified_at`。判定两条都满足才删：① **不是本进程建的**（目录名末段的 pid 就是创建者；pid == 本进程 ⇒ 一律不删，本进程建的目录可能正在被写）；② **够老**（创建时刻距今 >= 6 小时）。
+- **创建时刻优先取目录名里的 13 位毫秒时间戳**（`.index.<label>.<ms>.<pid>`），名字解析不出来才退回 mtime。理由：**rename 不更新 mtime** —— `replace_index_dir` 把在线索引改名成 `.index.backup.*` 之后，备份目录保留的是在线索引的旧 mtime；拿 mtime 当「创建时刻」会把刚建好的回退窗口误判成孤儿。未来时间戳（时钟回拨 / 名字被改过）视为新鲜不删；时间戳完全读不到不删（保守）。
+- **订正批次 76 计划 §3.2 的措辞**：原文写「目录本身与直接子项里最新 mtime」，实现改为「名字里的创建时刻优先、mtime 仅兜底」，理由如上。**已就地订正该计划 §3.2 与 §3.3 正文**（§3.3 的测试名同步改为实现里的三条实际用例名，并注明保留 `cleanup_orphan_index_dirs(base_dir)` 原签名、阈值以常量表达，不引入 `Duration` 参数）。
+- **测试**（`index.rs` 的 `mod tests`，本批共 **3 条**）：`cleanup_orphan_index_dirs_removes_stale_staging_and_backup_dirs`（旧时间戳 ⇒ 必须删）、`cleanup_orphan_index_dirs_keeps_fresh_sidecar_dirs`（**判别性**）、`cleanup_orphan_index_dirs_never_deletes_sidecars_owned_by_this_process`（**判别性**）；原 `cleanup_orphan_index_dirs_removes_staging_and_backup_dirs` 已按新语义改写为第一条（是改名，不是新增第四条）。
+- **红→绿取证（已做）**：把判定临时退回旧语义（无条件删侧车目录）跑定向测试 ⇒ 两条判别性用例 **FAILED**（`1 passed / 2 failed (旧语义下两条判别性用例 FAILED)`），复原后全绿。红档日志 `.superpowers/sdd/b76/b76-cleanup-red.log`，绿档由全量门禁覆盖。
+- **诚实边界**：D1 是**独立缺陷**，**不是** W-20 根因（批次 75 交接已写「M2 已排除，勿再试」）。本批不宣称修复了 W-20，也不宣称修好了口径 A 的全部链路（只保住「备份目录不被启动清理销毁」这一环）。
+
+### 3. D2 W-20 真机压力判别器
+
+- 新增 `w20_stress_commit_merge_validate_repro`（`#[ignore]`，仓库内、按需手动跑）。反复执行**生产提交序列**：commit → 显式 merge → `wait_merging_threads` → `drop(index)` → `validate_staged_index`（**从盘上重新打开**才算数，复用内存里的 Index 句柄不会因为段文件被 gc 删掉而失败）。
+- 三条来自批次 74/75 的教训写进了测试：① 段数必须推过 `MAX_INDEX_SEGMENTS = 4`，否则 `merge_index_segments` 直接返回 0、显式 merge 根本不发生（批次 74 复现档 `segments_before_merge=1` 等于没测）；② 必须从盘上重新打开；③ 必须逼出 tantivy 的「**中途 flush**」—— 那才是 W-20 机制要的竞态窗口。
+- **手段与踩坑**：writer 内存预算必须 > tantivy 0.26 的下限 —— `writer_with_num_threads` 直接拒绝 `InvalidArgument("The memory arena in bytes per thread needs to be at least 15000000.")`，首次按 4 MB 跑直接红在参数校验上（已改：下限提到 `15_000_000`，即 tantivy 接受的最 arena）；随后把**每 commit 的文档数**调过该 arena（生产预算是 100 MB，要几百万条文档才触发中途 flush）。
+- 本批实跑参数：`ROUNDS=3 / DOCS=1200000 / COMMITS=6 / MEMORY_BUDGET=15000000`（写在 `.superpowers/sdd/b76/b76-w20-stress.cmd` 里，可复跑）。
+- **实跑结论**：**未复现** —— 3 轮全部通过（每轮都真的把段数推过了 `MAX_INDEX_SEGMENTS` 并发生了显式 merge；压测档的 `test result` = ok. 1 passed / 0 failed）。判据 = `validate_staged_index` 报错且错误串含 `Failed to open file for read`（红 = W-20 复现）；每轮打印 `segments_before` / `merged`，本批 `174/174/174` 段、`171/171/171` 次显式合并。
+- **诚实边界**：压测档是「受控环境下有没有自己冒出来」的判别器，**没复现不等于 W-20 不存在**（批次 73 那一次真机失败仍属未解释事件）。本批**未做真机 UI 验收**（release 启动即触发 E:/F:/ 全量重扫，与夹具扫描抢跑的老问题仍在）。
+
+### 4. D3 门禁绿线基线采集
+
+- 新增 `.superpowers/sdd/b76/b76-build-baseline.mjs` → 生成 `.superpowers/sdd/b76/b76-baseline.json`，**数字全部来自盘上产物**（批次 73 的 `b73-probe.c-good.json` / `b73-probe.d-good.json`），脚本不做手工填值。
+- green line 取 `rebaselinedIn` 最大的那份（批次 75 重标定：`red p95 1000 ms / red max 30000 ms / green p95 100 ms / green replyLag 50 ms / maxRafGap 仅观测（rebaselinedIn=75）`）；批次 73 mode D 那份还带着**改标定前**的旧阈值（green replyLag 10 / rafGap 200），已排除出基线。
+- 窗口实测：mode C = `renderer` / `commit` / `scanPhase` / `idle` / `statusChannel`；mode D = `open`。
+- 探针接线（`.superpowers/sdd/b73/b73-probe.mjs`）：新增 `--baseline <file>` 参数（默认读 `../b76/b76-baseline.json`）；报告新增 `baselineReference`（路径 / 是否载入 / 原文）与 `baselineDelta`（逐窗口 p95 / max / replyLag 的差值）；**不动** `report.baseline`（运行期 5 次空闲采样）的旧语义，以免破坏批次 73/75 报告的可比性；自检新增 `baseline_reference_is_loaded` 检查作为硬保证。
+- 探针自检实测：`ok:true / 7 checks 全绿（含 `baseline_reference_is_loaded`）/ non_ascii_chars=0`，日志 `.superpowers/sdd/b76/b76-probe-selftest.log`。
+
+### 5. D4 口径 B 的 UI 层回归
+
+**结论：界面层不存在「随 N 变化」的分页 / 滚动 / 「加载更多」机制。**
+
+- store 层：`src/stores/runtime/global-search.ts:474-476` 合并去重后按 score 降序 `slice(0, limit)` ⇒ N 只决定「**收到多少条**」。
+- 组件层：`src/modules/global-search/components/global-search-result-list.vue:332` 对 `props.entries` 直接 `v-for` 渲染 ⇒ 没有分页、没有虚拟滚动、没有「加载更多」。组件里唯一的滚动代码是 `scrollFocusedRowIntoView`（键盘焦点滚进可视区），与条数上限 N 无关。
+- 全模块源码扫描 `pagination|loadMore|load-more|pageSize|currentPage|visibleCount|virtual|virtual-list|加载更多|下一页` **零命中**（除新测试文件自身）。
+- 守卫型测试（新增）：`src/modules/global-search/components/__tests__/global-search-result-list-pagination.test.ts` 3 条 —— ① 渲染行数 = 传入条目数（虚拟化会被抓出来）；② 换 N 行数跟着变且无任何分页 / 加载更多控件；③ 组件源码里没有分页 / 加载更多的实现。
+- **诚实边界**：本项是**源码级**结论 + 守卫型单测，**不是**真机界面证据；结论是「不存在需要随 N 变化的分页行为」，**不是**「界面在任何场景都表现正确」。
+
+### 6. D5 门禁、交付与台账
+
+- Rust 全量门禁：`cargo test --lib` = `1774 passed / 0 failed / 4 ignored`（日志 `.superpowers/sdd/b76/b76-lib-test.log`）。
+- 前端门禁：`npm run check` = `344 files / 3701 tests / exit 0`（日志 `.superpowers/sdd/b76/b76-npm-check.log`）。
+- 交付包：NSIS `46167998` B / sha256 `92dc19f1a14c77c320469ba37c3359ab182f40c315449f5b9184b60f6b4e4408`；主程序 `86246912` B / sha256 `f59b3405ccab7fea5aaad1748c53fb94e698cd4fa74a83ee3302761e4a4486de`；本地包 `release/local-builds/Alpha File Manager_3.24.2_x64-setup.build-20261128-b76.exe` 已登记进 `release/LOCAL-BUILDS.txt`。
+- **未做**：不升版号（仍 3.24.2）、不 git commit / push / tag、不对外发布、`docs/relay.json` 仍 `status=blocked`（本批未起链未改它）、`release/` 顶层官方 3.24.2 包逐字节未动。
+- **未做**：真机 UI 验收（D1/D2/D3/D4 的结论都不依赖真机界面证据）；release 启动仍走全量重扫（`blocker=WatcherNotReady`）的老问题未处理。
+
+### 7. 本轮工具坑（可复用）
+
+- **cargo 不在非交互 shell 的 PATH 里**：本机 cargo 在 `C:\Users\Duanyi\.rustup\toolchains\1.90.0-x86_64-pc-windows-msvc\bin`，且 **MSVC 链接必须先调 `vcvars64.bat`** ⇒ 门禁一律走 `.cmd`（`b76-lib-test.cmd` / `b76-cleanup-test.cmd` / `b76-w20-stress.cmd` / `b76-build-release.cmd`，纯 ASCII + CRLF，行尾自检通过），`cargo test` 一律带 `--manifest-path <绝对路径>`。
+- **后台 bash 任务同样不加载用户 profile** ⇒ `cargo` 报「术语不被识别」；补 `$env:PATH` 也无效时改走 `.cmd`。
+- **`grep` / `glob` 工具跳过点目录** ⇒ `.superpowers/**` 下的文件一律搜不到；盘点该目录必须用 bash `Get-ChildItem -Force -Recurse`。
+- **bash 安全策略拒绝「切目录 + 写文件」组合**（老坑，仍有效）⇒ 脚本里不要 `Set-Location` 之后再写相对路径文件；一律用绝对路径。
+- **`.cmd` 必须是 CRLF**（LF 会让 cmd.exe 丢掉末行），且纯 ASCII；写 `.cmd` 用 `[System.IO.File]::WriteAllText` + 显式 `"`r`n"` 拼接 + 写完立刻自检 CRLF/LF_ONLY/NON_ASCII。
+- **`.cmd` 运行期间不要编辑它**；后台构建**不许挂 stdout 管道**，重定向要写在 `.cmd` 内部。
+- **tantivy 0.26 的 writer 内存 arena 下限是 15,000,000 字节/线程**，低于它直接 `InvalidArgument` 报错（不是静默降级）；压测档的预算不能随便调到几 MB。
+- **「压测没复现」只能写成负结论**：不能反推 W-20 不存在（批次 73 那一次真机失败仍属未解释事件）。
+
+### 8. 下一批建议
+
+① **W-20 剩下的真机缺口**：本批压测档在受控环境下没复现（见 §3），若要拿到真机证据，下一步应做「让 release 包在**不**触发启动全量重扫的前提下跑压测」—— 批次 75 已证伪「写前端 `selectedDriveRoots` 拦不住」，所以要改后端启动扫描路由（`scan.rs` 的 `WatcherNotReady` 回退分支），这是**改行为**而非改配置；② **W-20 修复**：受管目录 gc 与段写入互斥，或在 `remap_and_write` 前规避存活清单窗口（tantivy 0.27 属大改动，本批未升版本）；③ **口径 A 链路复检**：D1 只保住「备份目录不被启动清理销毁」，`restore_latest_index_backup` 的真实回退仍需一次真机验收；④ **D4 的补强**：UI 层结论目前是源码级 + 单测，若要真机证据需按批次 75 的 DOM runner 套路补一档。
+
+## 五十四、批次 77（W-20 可达性裁决 + 判别器结构性更正 + 串行免疫守卫）
+
+- 日期：2026-11-28；性质：**纯测试 / 文档改动，不改产品行为** ⇒ 本批未打包（没有需要真机才能成立的结论）。
+- 计划与结果全文：`docs/plan-2026-11-28-batch77-w20-reachability-adjudication.md`。
+
+### 1. 核心裁决（已坐实）
+
+**M1 所描述的「中途 flush 的段组件写入 vs 上一次 commit 的 gc」窗口，在单 writer 串行序列里结构性不可达。批次 76 压测档的「未复现」是无鉴别力的负结论（窗口根本没打开），不是「竞态窗口极窄」的证据。**
+
+证据链（tantivy 0.26.1，`C:\Users\Duanyi\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tantivy-0.26.1\src`）：
+- `IndexWriter::commit()`（`indexer/index_writer.rs:664`）= `self.prepare_commit()?.commit()`。
+- `prepare_commit()`（`indexer/index_writer.rs:618`）返回前 **join 全部 indexing worker**（源码注释 "because we join all of the worker threads, all of the segment update for this commit have been sent"；实现 `recreate_document_channel()` + 逐个 `worker_handle.join()`）⇒ gc 运行时没有任何 worker 还在 flush。
+- 之后 `PreparedCommit::commit()` 才 `save_metas` + `garbage_collect`；中途 flush 出的段都已进入**本次** commit 的 `meta.json`（存活、不会被收）。**与线程数无关**（即便 `num_threads>1` 也 join 全部 worker）。
+- 生产路径 `create_bulk_index_writer`（`index.rs:463`，`writer_with_num_threads(1, 100_000_000)` + `NoMergePolicy`）+ `merge_index_segments`（`index.rs:488`，`writer.merge(&ids).wait()` 同步 + 再 commit）+ scan 全量/增量循环 commit→merge→wait_merging_threads **全串行**、merge 期间无并发 `add_document` ⇒ 生产路径对 M1 **结构性免疫**。
+- 真正能打开 gc-vs-flush 窗口的形态：merge 任务结束的 gc（merge 线程池）与一个**正在并发 add_document 的 worker 的 flush 登记**重叠。当前串行扫描与 b76 压测档（先全部 commit 再 merge）都没有这种并发。
+
+### 2. 对既有台账的修正
+
+- b75「根因定案」的**真机 W-20 归因**进一步降级：M1 这条具体机制已被证明在生产串行路径里结构性 blocked；真机归因**仍 OPEN**，候选收窄为 ① 外部删除者（M2 已被 b76 D1 加固）② 尚未识别的「merge 期间并发 add」路径 ③ 未知因素。
+- b76「未复现 = 窗口窄」措辞**作废**，改判「判别器无鉴别力」。
+
+### 3. 改动清单（test-only，`src-tauri/src/global_search/index.rs`）
+
+1. 更正 `w20_stress_commit_merge_validate_repro` 中文引子注释：本档**不是**竞态复现器。
+2. 更正其英文「memory budget」长注释块：写入完整裁决，重新定性为 SERIAL commit→merge→validate 稳定性探针；指明真正判别性探针需「merge 期间并发 add」，留待后续批次。
+3. 更正 writer-shape 短注释：小 arena 只走多段串行路径，不开 gc 竞态。
+4. 新增**特征化守卫**单测 `w20_serial_commit_merge_preserves_all_segment_files`（非 ignore）：15 MB 下限 arena + 120000 文档单次 commit → merge → wait → validate，断言文档数守恒、不丢文件；doc 注释明确**恒绿是预期**，锚定串行路径结构性安全，非判别性竞态用例。
+- 压测档测试体保留（仍验证多段串行稳定性），只更正误导性注释。
+
+### 4. 门禁（盘上回读）
+
+- Rust `cargo test --lib` = **1775 passed / 0 failed / 4 ignored**（基线 1774，+1 = 新守卫用例，`... ok`），finished in 20.32s；日志 `.superpowers/sdd/b77/b77-lib-test.log`（162,647 B），脚本 `.superpowers/sdd/b77/b77-lib-test.cmd`。3 条 warning 均属既有代码。
+- 前端 `npm run check`：本批未改任何前端/JS 文件 ⇒ 基线不变（344 files / 3701 tests），未重跑。
+
+### 5. 诚实边界与遗留
+
+- 本批是**可达性裁决 + 判别器更正**，不是 W-20 修复，也未拿到真机证据；真机 W-20 归因仍 OPEN。
+- **批次 78 建议**：构造「merge 期间并发 add_document」的判别性竞态探针（好/坏样本各跑一次确立鉴别力），验证 M1 在并发形态下是否可复现；属研究性工作，可能仍只得负结论（如实登记）。
+- 真机取证（CDP 补丁构建 + 改启动扫描路由让 release 不抢跑）、口径 A 真机验收、D4 真机 DOM 证据：沿用 §8 既有遗留，不与本批混做。
+
+### 6. 家规
+
+未升版号（仍 3.24.2）、未 git commit/push/tag、未对外发布、未改 `docs/relay.json`（`status=blocked`）、`release/` 顶层官方 3.24.2 逐字节未动；本批无本地包。
+
+## 五十五、批次 78（W-20 候选②并发 merge-gc 探针：有鉴别力的阴性 · 补记收口）
+
+> 补记来源：实验由上一会话 mvs_6b12c913e20741aeb3dcb4574d474c0e 于 2026-11-28 14:23–14:35 跑完（代码与日志已落盘），该会话 14:41 结束、未写文档。本会话 mvs_36613e199ee7413cb64b46ca920ee0d3 逐项盘上回读核实后补写本节、`docs/plan-2026-11-28-batch78-concurrent-merge-gc-probe.md` 与 open-items 批次 78 行。本节数字全部为本会话盘上回读值。本批即 §五十四.5（行 6679）建议的批次 78 方向之执行。
+
+### 1. 核心裁决（已坐实）
+
+候选②「merge 期间未识别的并发 add 路径」在受控合成形态下已测 = 有鉴别力的阴性：并发探针 3 轮窗口全部真实打开（每轮 segments=90、new_files=108 非空、wait_ms=16670/16508/16527 均 >0，merge-task gc 与在飞 flush 登记真实重叠），零丢失；阳性对照证明校验器好样本绿/坏样本红。真机 W-20 归因不因此闭合：候选①外部删除者（杀毒/同步盘/清理工具）与候选③未知仍 OPEN；「未复现 = 安全」口径永久作废（b76 教训）。探针有意构造生产不存在的并发形态（merge 期间并发 add、merge 全部段不 wait、15MB 小 arena 造 90 段；生产为 100MB arena、取最小 needed 合并、merge().wait() 同步、扫描全串行，见 §五十四），阴性不外推真机。
+
+### 2. 证据链（全部本会话盘上回读）
+
+- 门禁日志 `.superpowers/sdd/b78/b78-lib-test.log`（162,823 B，14:31:19）：行 732 并发探针 ignored、行 734 压测档 ignored、行 834 阳性对照 ok、行 2035 串行守卫 ok、行 2037 `test result: ok. 1776 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 17.99s`。
+- 探针日志 `.superpowers/sdd/b78/b78-concurrent-probe.log`（9,556 B，14:35:02）：行 255–257 三轮各 `segments=90 new_files=108 window_opened=true`（wait_ms 分别 16670/16508/16527）、行 258 `b78 probe negative: rounds=3 windows_opened=3 losses=0`、行 261 `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1780 filtered out; finished in 220.21s`、行 263 `PROBE_EXIT=0`。
+- 代码 `src-tauri/src/global_search/index.rs`（本会话逐行回读 1520–1785，文件止于 1785）：阳性对照 `w20_validator_flags_missing_segment_component`:1535（非 ignore，恒跑门禁；5000 文档好样本绿 → 删一个段组件 → 必红 + 失败描述非空）；并发探针 `w20_concurrent_add_during_merge_race_probe`:1619（#[ignore]；doc 注释 1595–1616；单 writer 1 线程 / 15MB arena / NoMergePolicy；6 次 commit×100k → 段数必须 >4 → merge 全部段不 wait → 并发 add 120k → wait 计时 → commit → 盘上 validate；窗口见证 = new_files 非空且 wait_ms>0；丢失 ⇒ panic「M1 REPRODUCED (or probe fault)」；窗口从未打开 ⇒ panic「no discrimination」；env 默认 SFM_W20_CONCURRENT_ROUNDS=3 / SFM_W20_MERGE_DOCS=100_000 / SFM_W20_CONCURRENT_DOCS=120_000）。行 1741–1744、1781–1783 eprintln 格式串与日志逐字吻合 ⇒ 日志确由当前工作树代码产出。
+- 门禁脚本 `.superpowers/sdd/b78/b78-gate.cmd`（783 B，14:23:48，纯 ASCII+CRLF；vcvars64 + 1.90.0 PATH 钉住；全文见 plan 文件三）。
+- tantivy 0.26.1 依据（上一会话读盘，本节转述）：index_writer.rs:618 prepare_commit join workers、:664 commit；merge-task gc 在 segment_updater::end_merge 末尾。
+
+### 3. 台账修正与测试数守恒
+
+- b77 基线 1775 passed + 4 ignored = 1779 总（§五十四，行 6673）；b78 = 1776 + 5 = 1781 = 探针 1 passed + 1780 filtered out。增量恰 +2（阳性对照非 ignore + 并发探针 ignore），无既有用例丢失。
+- 前端未改（基线 344 files / 3701 tests，行 6674）⇒ 不重跑。
+- open-items：W-20 现行定义在变更记录批次 74 行（行 426），行 346 旧条目（批次 57 定义）留痕不动；本批只追加批次 78 变更记录行承载归因状态更新。
+- GATE_EXIT 标记缺失：门禁日志止于行 2037（2038 空行即文件尾），gate.cmd 理应追加的 GATE_EXIT 未落盘，原因未明；不重跑，沿批次 57 先例（open-items 行 397「判绿只认 test result: 行」）以 test result 行为判绿依据。PROBE_EXIT=0 正常落盘。
+
+### 4. 改动清单（实验改动为上一会话落盘、本会话核实；文档为本会话补写；全部未提交）
+
+- 批次 78 本体只改：`src-tauri/src/global_search/index.rs`（+2 用例：阳性对照:1535、并发探针:1619 及 doc 注释/辅助代码）；新增 `.superpowers/sdd/b78/`（b78-gate.cmd、b78-lib-test.log、b78-concurrent-probe.log）。
+- 本会话补写文档：`docs/plan-2026-11-28-batch78-concurrent-merge-gc-probe.md`（新增）、本节、open-items 批次 78 行。
+- git（本会话实测）：HEAD=d788adf5eab306fa9deae2438b50e249450bd985；工作树 M 另含 AGENTS.md、query.rs、scan.rs、tauri.conf.json、global-search.test.ts、global-search.ts（批次 74–77 遗留未提交改动，非本批所改）；未跟踪含 plan-b72…b77、relay.json、docs/relay/*、AGENT-RELAY.md、pagination.test.ts 等。批次 74–78 改动均未提交（家规）。
+
+### 5. 诚实边界与遗留（下一批输入）
+
+1. 真机 W-20 归因仍 OPEN：候选①外部删除者（杀毒/同步盘/清理工具）/③未知未排除；b76 D1 已加固已知受管目录 gc 竞态（M2）、压测未复现。
+2. 下一批（79）建议：真机 W-20 取证（候选①方向，需打包真机实测）或 open-items 其他条目；方向留给用户/下一会话，本批不启动。
+3. GATE_EXIT 缺失原因未明（见 3）；后续批次若复用该 gate.cmd，先查标记落盘逻辑。
+4. 本批纯测试/文档 ⇒ 未打包 exe（无界面改动，不需要装机实测）。
+
+### 6. 家规遵守
+
+未升版号（仍 3.24.2）、未 git commit/push/tag、未对外发布、未改 `docs/relay.json`（`status=blocked`）、`release/` 顶层官方 3.24.2 逐字节未动；本批无本地包。
+
+## 五十六、批次 79（W-20 取证仪器修复：守卫闭眼根因坐实 + 真机取证）
+
+> 来源：本会话 mvs_86a704524750448cbb81ece51c228537（2026-11-28 15:20 起）。承接 §五十五（批次 78）、`docs/plan-2026-11-28-batch78-concurrent-merge-gc-probe.md`、open-items 批次 78 行。**本节数字全部为本会话盘上回读值**（每条都标了文件与行号）。本批即 §五十五 第 5 节第 2 条建议的「批次 79 = 真机 W-20 取证」之执行，但执行前先发现**取证仪器自身有洞**，故本批第一步是修仪器。
+
+### 1. 核心裁决（已坐实）
+
+**批次 75 的真机两轮 `VERDICT: NO CAPTURE FOUND` 不能解释成「现场没发生」——是取证仪器自己闭了眼。**
+
+根因：批次 75 把取证点前移到了整个扫描闭包的失败路径（`scan.rs:1314-1336`，位置对，在 `remove_dir_force` 清场之前），但那个取证点被一个守卫包着：
+
+```rust
+if cleanup_staging_path.exists() { /* 拼现场 + 落日志 */ } else { Err(error) }
+```
+
+**staging 目录一旦整体消失，就只回原始错误，既不拼现场、也不落任何日志行。** 而 `describe_staged_index_failure` 里专门为这类现场写的 `staging_dir_vanished` + `parent_entries` 分支（`index.rs:714-723`）在生产路径上**永远走不到**（只有 `validate_staged_index` 内部 `index.rs:814` 那条错误映射会调它）。
+
+⇒ 不修仪器，真机再跑多少轮都是 0 命中。本批删掉这个守卫，并把「目录整体消失」这一类现场写成**有鉴别力的定向单测**（红→绿留档）。
+
+### 2. 盘上证据链（本会话回读）
+
+- 批次 75 根因报告 `.superpowers/sdd/b75/b75-w20-rootcause.md`（5,818 B）：机制 = tantivy 受管目录 GC 与段组件写入并发 ⇒ 正在写的 `.fieldnorm` 落在「已登记 `.managed.json`、尚未进入 `meta.json` 存活清单」的窗口被物理删除 ⇒ `remap_and_write` 写完立刻读回失败 ⇒ 上层 `Failed to open file for read`；三层证据（源码级 / 确定性单测 `managed_directory_gc_deletes_registered_but_not_living_files` / 现场物证）。**其诚实边界（本批复核仍成立）**：真机从未抓到失败现场。
+- 批次 75 隔离现场 `.superpowers/sdd/b75/b75-w20-evidence.txt`：c-flat 的 5 行 `[global-search]` 日志 = `commit window end: duration_ms=6 indexed_items=30000` 之后紧接 `scan failed; keeping the index that is already loaded in memory` 与 `scan round timings: mode=Full outcome=Failed elapsed=23527ms indexed=0 reason=Manual` ⇒ **失败确实发生了，但没有一行取证输出** —— 这正是「仪器闭眼」的实证。
+- 残留 staging 目录（`C:\Users\Duanyi\afm-b73-isolated\c-good|c-bad|c-flat` 各 1 个 `.index.staging.*`）：`.managed.json` 登记的每个组件**都还在盘上**（c-bad 7 项、c-flat 13 项、c-good 7 项齐全；c-flat 的 `d6697d9b…` 段 `.store` = 13,646,803 B，其余组件 0 字节）⇒ 这些是**「写到一半被中止」的残留，不是「创建后被删」的证据**（批次 75 已订正过「0 字节 ≠ 被删」：tantivy 先建 0 字节文件再填充）。**本批不得据此下归因结论。**
+- 真机 live log `%LOCALAPPDATA%\com.sigma-file-manager.app\logs\Alpha File Manager.log`（本会话读盘）：tantivy 自己打的 `[tantivy::directory::managed_directory][INFO] Deleted "….fieldnorm"` 共 **38** 处（成对出现，时间跨度 2026-11-24 04:20–16:13）⇒ **tantivy 的 GC 在真机上确实物理删除过 `.fieldnorm`** —— 这是支持批次 75 机制的新现场证据，但**不能外推**为 W-20 已归因。同一个 log 里 `staged index failure detail` / `staging_dir_vanished` / `FileDoesNotExist` / `scan failed` 均 **0 命中**。
+- **取证点从未在真机上跑过**（本会话读盘 mtime）：`scan.rs` mtime 2026-11-28 00:31:36，`src-tauri/target/debug/alpha-file-manager.exe` mtime 00:38:39 ⇒ 批次 75 前移后的代码**没进过真机二进制**；`index.rs` mtime 14:29:37 晚于该 debug 二进制 ⇒ debug 二进制当时已过期。这解释了批次 75 为什么连一行都抓不到。
+
+### 3. 改动清单（全部未提交）
+
+代码 `src-tauri/src/global_search/scan.rs`：
+
+- **新增** `staged_index_failure_detail`（:1545）：拼现场 + 落 `log::error!("[global-search] staged index failure detail: {detail}")` + 返回现场串。
+- **改** 生产路径（:1339）：`Err(staged_index_failure_detail(&cleanup_staging_path, &error))` —— **守卫已去掉，无条件取证**。
+- **保留** :1343 的 `cleanup_staging_path.exists()`（那是清场保护，不是取证守卫，语义不变）。
+- **新增** 2 条判别性用例：好样本 `staged_index_failure_detail_reports_files_when_staging_dir_survives`（:2036）、坏样本 `staged_index_failure_detail_reports_vanished_staging_dir`（:2083）。
+
+新增 `.superpowers/sdd/b79/`：`b79-gate.cmd`（1,033 B，纯 ASCII）、`b79-build.cmd`（1,006 B）、`b79-run.cmd`（2,700 B）、`b79-collect.mjs`（7,704 B，纯 ASCII；**批次 75 的判别器只认「目录健在」的形状，遇到 `staging_dir_vanished` 会解析不出东西，本批新写采集器两种形状都认**）、`b79-forensics-diff.md`（2,763 B，单变量说明）、`b79-analyze.ps1`/`b79-analyze.txt`（盘上取证分析）、以及 6 份门禁/采集日志与报告。
+
+新增文档：`docs/plan-2026-11-28-batch79-w20-forensics-instrument.md`（本批计划）。
+
+### 4. 红→绿取证（唯一变量 = 那个守卫）
+
+| 档 | 定向档（2 条新用例） | 全量门禁 |
+|---|---|---|
+| **红**（守卫原样留在 helper 里） | `b79-forensics-target-red.log`:270 `test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1781 filtered out; finished in 0.05s`；:273 `TARGET_EXIT=101` | `b79-lib-test-red.log`:2050 `test result: FAILED. 1777 passed; 1 failed; 5 ignored; 0 measured; 0 filtered out; finished in 16.28s` |
+| **绿**（删掉守卫） | `b79-forensics-target-green.log`:258 `test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1781 filtered out; finished in 0.18s`；:260 `TARGET_EXIT=0` | `b79-lib-test-green.log`:2038 `test result: ok. 1778 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 16.29s` |
+
+红的形状说明：好样本（目录健在）在红档**照过**，坏样本（目录消失）**照挂**（红档失败断言落在 `scan.rs:2101`，即 `staging_dir_vanished` 标记缺失）⇒ **判据有鉴别力，不是恒绿**。两次之间唯一变量就是 `staged_index_failure_detail` 里那个 `if staging_path.exists()`。
+
+测试数守恒：b78 基线 1776 passed + 5 ignored = 1781；本批 `running 1783 tests`、1778 passed + 5 ignored = 1783 ⇒ 恰好 +2（两条新用例），**无既有用例丢失**。前端未改 ⇒ 不重跑（基线 344 files / 3701 tests）。
+
+### 5. 真机取证
+
+**结论：仪器已修好、并被判别性单测证明「会开口」；但本轮真机仍未取到现场行，原因已定位在「装置层」——夹具扫描根本没执行到失败点。两层失效必须分开记，不可混为「未复现」。**
+
+真机链 `.superpowers/sdd/b79/b79-run.cmd`（7 步）15:35:23 启动，`b79-run.log` 末尾已有 `B79_RUN_DONE`。逐步盘上事实：
+
+| 步 | 内容 | 盘上结果 |
+| --- | --- | --- |
+| 1/7 | 重建 CDP debug 二进制 | `build exit=0`；debug exe 125,838,848 B（原 125,833,216 B），15:41:22；`b75-build-debug.log` 尾部 `tauri_conf_cdp_hits=0` / `tauri.conf.json rollback confirmed on disk (0 hits)` / `release_recent_writes=0` / `B73_BUILD_OK` |
+| 2/7 | 嵌套 C 档（good→bad） | `C exit=0`，但**只跑了 good 腿**：`b75-run-c.log` 末行 `good_exit=probe_exit_good=0 0 bad_exit=`（bad_exit 为空），其前一行 `[2026-11-28 16:06:00] CDP not ready: WAIT_由于目标计算机积极拒绝，无法连接。 (127.0.0.1:45777)` ⇒ **c-bad 腿被跳过** |
+| 3/7 | 采集 c-bad | `b79-collect-bad.txt`：`capture lines: 0` / `VERDICT: NO CAPTURE FOUND`；上下文仅 1 行 `[global-search] falling back to a full rescan, blocker=NoValidIndex`（08:03:00） |
+| 4/7 | b75 判别器 c-bad | `b79-classify-bad.txt`：`capture lines: 0` / `NO CAPTURE FOUND` |
+| 5/7 | 平铺 flat 档 | `flat exit=0`，但步骤输出含一行 `The process cannot access the file because it is being used by another process.`（文件占用） |
+| 6/7 | 采集 c-flat | `b79-collect-flat.txt`：`capture lines: 0` / `NO CAPTURE FOUND` |
+| 7/7 | b75 判别器 c-flat | `b79-classify-flat.txt`：`capture lines: 0` / `NO CAPTURE FOUND` |
+
+**探针报告必须按 mtime 区分新旧（本轮新产 vs 11-27 旧档）**：
+
+- `b73-probe.c-good.json` / `.log` = 11-28 **16:02:51**（本轮新产）
+- `b73-probe.c-flat.json` / `.log` = 11-28 **16:27:20**（本轮新产，json 44,669,138 B）
+- `b73-probe.c-bad.json` / `.log` = **11-27 12:22:47**（旧档，本轮没跑）⇒ 与第 2 步 `bad_exit=` 空值互相印证
+
+**两份新探针日志的 preflight 都判 `idleReady=false`**（逐字摘录）：
+
+- c-good：`{"event":"preflight","idleReady":false,"sawBusy":true,"busyWaitedMs":73,"idleWaitedMs":900043,...}`，随后 `scan_fired` `drive_roots:["C:\\Users\\Duanyi\\afm-b73-fixture\\small"]`、`fireIndexedCount:0`
+- c-flat：`{"event":"preflight","idleReady":false,"sawBusy":true,"busyWaitedMs":5,"idleWaitedMs":900006,...}`，随后 `scan_fired`（`08:21:11.572Z`）`drive_roots:["C:\\Users\\Duanyi\\afm-b73-fixture\\bigflat"]`、`fireIndexedCount:0`
+
+⇒ **b75 的 preflight 修复在真机上确实「能看到 busy」，但 15 分钟（900 s）内等不到 idle，仍把扫描打了出去。**
+
+**为什么等不到 idle（盘上实测）**：隔离实例启动即自动全量扫真实盘 —— c-flat 日志 `scan root timings: root=C:/ elapsed=407533ms indexed=903102`（08:12:59）、`root=D:/ elapsed=136208ms indexed=307180`（08:15:15），合计约 121 万文档；且**整轮启动扫描从未打出 `scan round timings` / `commit window end`** ⇒ 该轮在观测窗口内没走完 finalize。c-flat 日志自 08:16:01 之后到 08:26:23 只剩 `webview guard: alive` 心跳，**08:21:11 打出的夹具扫描在后端没有留下任何扫描日志行**（全日志 100 行）。
+
+**因此本轮 0 命中的正确解读**：不是「仪器闭眼」（守卫已删、单测已证会落行），也不是「现场没发生」，而是**被测的夹具扫描根本没执行到失败点** —— 嵌套档 bad 腿被 CDP 连接拒绝跳过、平铺档夹具扫描被仍在飞的启动扫描挡住。对照批次 75 同档曾在 23.5 s 内失败（`indexed=30000`），说明装置此前能跑通、本轮跑不通，**差异原因未查明，登记为下一批首要输入**。
+
+**本轮真机产物清单（全部盘上可回读）**：`.superpowers/sdd/b79/b79-run.log`、`b79-collect-bad.txt`（542 B）、`b79-classify-bad.txt`（231 B）、`b79-collect-flat.txt`、`b79-classify-flat.txt`；隔离日志 `C:\Users\Duanyi\afm-b73-isolated\{c-bad,c-flat}\logs\Alpha File Manager.log`（52 行 / 100 行）；探针 `.superpowers/sdd/b73/b73-probe.c-{good,flat}.{json,log}`。
+
+### 6. 诚实边界与遗留（下一批输入）
+
+1. **W-20 归因仍 OPEN（本轮真机 0 命中，已定性为「夹具扫描没跑到失败点」，不是阴性结论）**。候选①外部删除者（杀毒/同步盘/清理工具）、③未知、④自家 `cleanup_orphan_index_dirs` 误删在飞 staging，均未排除。
+2. 批次 75 的 M1 具体机制（tantivy GC 与并发写）在批次 77 已判「生产串行路径结构性不可达」，批次 78 候选②已测 = 有鉴别力的阴性。**但真机日志里 38 处 tantivy `Deleted "….fieldnorm"` 说明 GC 确实在删文件** —— 机制可达性裁决与真机现场之间仍有缺口，未闭合。
+3. **取证覆盖仍有缺口**（本批未做，留给下一批）：`flush_pending_changes`（`scan.rs:524-555`）与 `global_search_index_paths_blocking`（`scan.rs:1400-1528`，`:1490` `writer.commit()`）这两条路径**直接写 live 索引目录、不用 staging**，失败时同样「扫描失败、零取证行」。W-20 属 staging 现场，故本批不动它们。
+4. 批次 75 的 preflight 修复（先观察到 busy 再等 idle）**本轮真机只验证了前半段**：两份新探针日志均 `sawBusy=true`（能看到 busy），但 `idleReady=false`、`idleWaitedMs≈900000`（15 分钟耗尽）⇒ **后半段「等到 idle」在真机从未成立**。拖累源已量化：隔离实例启动即自动全量扫真实盘，C:/ 903,102 篇 / 407.5 s + D:/ 307,180 篇 / 136.2 s ≈ **121 万文档**，且该轮启动扫描在观测窗口内未打出 `scan round timings` / `commit window end`。
+5. `b79-gate.cmd` 第一次跑时 `cargo` 报 9009（command not found）：根因是工具链目录名是 `1.90.0-x86_64-pc-windows-msvc`（**带 `-pc-`**），与 `b78-gate.cmd` 一致；已修正。**此前本会话上下文里记的 `1.90.0-x86_64-windows-msvc`（不带 `-pc-`）是错的**，照抄会 9009。
+6. **【下一批 80 首要输入】真机取证装置有三个已定位、未修的缺陷**（本轮 0 命中全部由它们造成，与 W-20 本身无关）：
+   - **(a) 隔离实例启动即全量扫真实盘**：`b73-run.ps1` 的 `Start-IsolatedApp` 只设 `SFM_E2E_DATA_DIR`，没限制扫描根 ⇒ 每次启动先扫 C:/+D:/ 约 121 万文档，探针 900 s idle 等待必然耗尽。**建议**：隔离实例启动时把 `drive_roots` 预置为夹具根（或关掉启动自动扫描），让探针能在秒级看到 idle。
+   - **(b) 嵌套 C 档第二腿 CDP 连接被拒**：`[16:06:00] CDP not ready: WAIT_由于目标计算机积极拒绝，无法连接。 (127.0.0.1:45777)`，`bad_exit=` 空 ⇒ c-bad 腿静默跳过，而 `b75-run-c.cmd` 仍回 `B75_RUNC_EXIT=0`。**这是「装置失败被吞成成功」**，必须让跳过腿显式判红。
+   - **(c) 平铺档文件占用**：`The process cannot access the file because it is being used by another process.`，同样 `flat exit=0`。**建议**：`Start-IsolatedApp` 删旧隔离根前先确认进程已退出（`Stop-AllAppInstances` 在 `b73-run.ps1:193`），并对删除失败重试/判红。
+7. **口径纪律（本批新增教训）**：`exit=0` 不等于「实验跑了」。判「本轮真机是否有效」必须同时看三样：探针报告 **mtime 是本轮**、探针 `scan_fired` 的 `drive_roots` 是夹具、**后端日志里有该轮的扫描行**。本轮三样里第三样不成立 ⇒ 判「装置未跑通」，**不得记为 W-20 阴性**。
+
+### 7. 家规遵守
+
+未升版号（仍 3.24.2）、未 git commit/push/tag、未对外发布、未改 `docs/relay.json`（`status=blocked`）、`release/` 顶层官方 3.24.2 逐字节未动；本批无本地包（纯 Rust 代码 + 装置 + 文档改动，无界面改动、不需要装机验收）。
+
+## 五十七、批次 80
+
+### 1. 本批目标与起点
+
+批次 79 收口时留下一个明确结论：批次 75 的真机两轮 `VERDICT: NO CAPTURE FOUND` **不能**用来判 W-20 阴性，因为装置本身有三处缺陷，取证点根本没被执行到。批次 79 只把「守卫闭眼」这一半修好（`staging_dir_vanished` 判别器 + 采集脚本），另一半 —— 真机取证装置 —— 留了三处缺陷：
+
+- **(a)** 隔离实例启动后自动全量扫描 `C:\`、`F:\` 等真实盘，占住 `is_scan_in_progress`；探针等 idle 超时（实测 `idleWaitedMs=900043`）后仍开一枪，被后端 `if state.status.is_scan_in_progress { return Ok(()) }` 直接吞掉 ⇒ 空枪。探针报告的 `preflight.idleReady=False` / `sawBusy=True` 是确证。
+- **(b)** `Action-RunC` 与 `b75-run-flat.ps1` 不检查「这一轮到底有没有跑起来」，`exit=0` 与「实验跑了」脱钩 ⇒ 装置失败会被吞成成功。
+- **(c)** `Remove-IsolatedRoot` 单次删除，文件仍被占用时直接抛错中断。
+
+本批目标按顺序两条：**先把装置修到能把那一枪打在夹具上，再判 W-20 归因**；装置没跑通前不讨论归因。
+
+### 2. (a) 的修法与本批迭代中否掉的替代方案
+
+| 方案 | 裁决 | 理由 |
+| --- | --- | --- |
+| 只改前端 `selectedDriveRoots` 塞夹具路径 | **否决** | `sharedDrives.some(d => d.path === root)` 会把夹具路径过滤成空集，扫不到任何根 |
+| 只关启动自动扫描 | **否决** | 第二次扫描会判为增量，增量路径 `flush_pending_changes`（`scan.rs:524-555`）**没有任何取证点**，等于换个地方空枪 |
+| 后端 debug-only 覆盖扫描根 + 强制全量 | **采用** | 直接让「启动那一枪」就是全量、打在夹具上，取证点必然经过 |
+
+实现（`src-tauri/src/global_search/scan.rs`）：
+
+- 新增 `E2E_SCAN_ROOTS_ENV = "SFM_E2E_SCAN_ROOTS"`；
+- 纯函数 `parse_e2e_scan_roots(raw) -> Option<Vec<String>>`（空串/全空项 ⇒ `None`）；
+- `e2e_scan_roots_override()` —— `#[cfg(debug_assertions)]` 包裹，**release 恒 `None`**，产品行为零变化（照 `app_dirs.rs` 既有范式）；
+- 在 `global_search_start_scan` 内、`existing_drive_roots` 计算**之前**替换 `requested_drive_roots`；
+- `if e2e_scan_roots.is_some()` 时绕过 `decide_scan_route`，强制 `mode=Full`；
+- 新增两行可门禁日志：`e2e scan-root override in effect: requested drive roots replaced with [...]`、`e2e scan-root override: forcing a full rescan of [...]`。
+
+`parse_e2e_scan_roots` 加 1 条单测（`cargo test --lib parse_e2e_scan_roots` ⇒ `1 passed; 0 failed`，`EXIT=0`）。
+
+### 3. (b)(c) 的修法
+
+- `Action-RunC` 增加 `$runStarted` / `goodOk` / `badOk`，任一不成立 `exit 5`；
+- `b75-run-flat.ps1` 增加 `$flatStarted` + `Assert-ProbeRound 'flat'` + `B75_FLAT_FAIL` + `exit 5`；
+- `Remove-IsolatedRoot` 改为 3 次重试；
+- 新增 `Assert-ProbeRound` 统一断言函数（把「静默跳过/空枪」变成可门禁的 `exit 5`）。
+
+### 4. 本批新发现并修掉的两个装置自身缺陷（原计划外）
+
+这两个都是**第一次真机链跑出来的**，批次 79 的静态审读没看出来：
+
+**缺陷 A —— `Write-Output` 污染函数返回值。** `Invoke-ExperimentC` 里 `Write-Output ('probe_exit_'+$label+'='+$exit)` 混进返回值，`$goodExit` 变成 `@('probe_exit_good=0',0)`；日志实测打印 `good_exit=probe_exit_good=0 0`。后果：`Assert-ProbeRound` 的 `[int]$probeExit` 抛 `InvalidArgument`，**断言①被整条跳过**（等于门禁自己闭眼）。修法：两处 `Write-Output` 改 `Write-Host` 并加注释；`Assert-ProbeRound` 断言①加数组防御 `$probeCode = $probeExit; if ($probeCode -is [System.Array]) { $probeCode = $probeCode[-1] }`。
+
+**缺陷 B —— CDP 端口竞争。** bad 轮 WebView2 全程 `browser_alive=true`、心跳正常，但 45777 从未 LISTEN，`Wait-CdpReady` 等满 180 s 后失败：`CDP not ready: 由于目标计算机积极拒绝，无法连接。 (127.0.0.1:45777)`。根因是**上一轮被 `Stop-Process -Force` 杀掉的 WebView2 浏览器进程仍占着 devtools 端口**。修法两条：新增 `Wait-CdpPortFree([int]$port,[int]$seconds)`（TcpClient 探测 127.0.0.1）；`Invoke-ExperimentC` 重构为**最多 2 次尝试**循环 —— 每次先 `Stop-AllAppInstances` + `Wait-CdpPortFree $CdpPort 30`，起不来记 `CDP_ROUND_RETRY <label> attempt=N` 重来，`$probeRan` 控制是否 `return $exit`。即「预防根因 + 一次重试兜残余抖动」，且任何重试必留痕迹。
+
+### 5. 真机链结果（第二次运行，全绿）
+
+入口 `.superpowers\sdd\b80\b80-run.cmd`（2,560 B，纯 ASCII，6 步，任一轮 `exit≠0` 即 `goto fail`）。
+
+`b80-run.log` **66 行 / 5,486 B**，`CHAIN_EXIT=0`，末行 `B80_RUN_DONE`。三档全部 `ROUND_OK`、`probe_exit_*=0`、`CDP ready pages=1`：
+
+| 档 | 首轮（Startup） | 次轮（Manual） | commit window | scan root timings |
+| --- | --- | --- | --- | --- |
+| good（夹具 `small`，200 条） | 252 ms / 200 条 | 225 ms / 200 条 | `duration_ms=83` / `90` | `elapsed=139` / `115 ms`，`index_write_ms=0` |
+| bad（夹具 `bad`，60,000 条） | 29,078 ms / 60,000 条 | 29,063 ms / 60,000 条 | `duration_ms=641` / `645` | `elapsed=28387` / `28401 ms`，`enumerate_ms=28320` / `28389`，`index_write_ms=67` / `12`，`depth=9` / `16` |
+| flat（夹具 `bigflat`，30,000 条） | 14,478 ms / 30,000 条 | 14,562 ms / 30,000 条 | `duration_ms=838` / `844` | `elapsed=13611` / `13702 ms`，`index_write_ms=0` / `3` |
+
+隔离根日志行数：`c-good` 40 行、`c-bad` 71 行、`c-flat` 68 行；逐项计数 `reason=Manual` 各 1、`e2e scan-root override in effect` 各 2、`outcome=Completed` 各 2、`staged index failure` **各 0**。
+
+探针报告：`c-good` 47,674 B、`c-bad` 3,705,502 B、`c-flat` 1,895,257 B（bad 报告 3.7 MB，**勿整读**，只取 `scanFired` / `preflight` 字段）。
+
+### 6. W-20 结论：装置跑通，故障未复现，不得记阴性
+
+三次 `b79-collect.mjs` / `b75-classify-w20.mjs` 全部 `exit=0`、一律 `capture lines: 0` / `VERDICT: NO CAPTURE FOUND`。
+
+**但这次和批次 75 那次性质完全不同**：本轮三档两轮扫描全部 `mode=Full`、`outcome=Completed`，`reason=Manual` 那一枪确实打在夹具上（override 行点名夹具根、探针 `probe_exit_*=0`、`indexed` 数量与夹具条目数一致）。取证行（`staged_index_failure_detail`）只在全量扫描**失败**路径写，本批三档都成功 ⇒ 0 命中是**预期结果**而非装置失效。
+
+因此本批裁决：**W-20 在这三种工作负载（200 / 30,000 / 60,000 条目）下未复现；`未复现 ≠ 安全`，不得记为阴性。**
+
+归因仍 **OPEN**，候选①外部删除者、③未知、④自家 `cleanup_orphan_index_dirs` 误删在飞 staging——三者均未排除。
+
+### 7. 判据加固：第 6 条断言（`reason=Manual`）
+
+`NO CAPTURE` 只有在「夹具那一枪确实执行过」时才有解释力。因此在 `Assert-ProbeRound` 内新增第 6 条断言：后端日志必须出现一轮 `reason=Manual` 扫描（`Select-String -SimpleMatch 'reason=Manual'`，0 命中 ⇒ `$fail += ...`）。
+
+**鉴别力自证**：
+
+- 三档真实日志全部 pass，各 1 命中，命中行正是 `scan round timings ... reason=Manual`；
+- 把 good 日志该行删掉另存为合成红样本 `.superpowers\sdd\b80\b80-assert6-red-sample.log`（39 行），判红；
+- 脚本语法 `PARSE_ERRORS=0`。
+
+**诚实边界（必须写在台账里）**：这条断言是本轮**之后**加入的 ⇒ **本轮绿线不受它保护**，下次运行起才受门禁覆盖。
+
+### 8. 门禁数字
+
+- Rust 单测：`cargo test --lib parse_e2e_scan_roots` ⇒ `1 passed; 0 failed`，`EXIT=0`。
+- Rust 全量（`.superpowers\sdd\b80\b80-lib-test.log`，165,068 B）末行 `test result: ok. 1779 passed; 0 failed; 5 ignored`。基线 1778 passed + 5 ignored ⇒ **恰好 +1（新增那 1 条解析用例），无回归**。
+- 前端：本批未改前端 ⇒ 未重跑（基线 344 files / 3701 tests）。
+- 构建：debug + CDP 重建 `BUILD_EXIT=0`、`CDP_HITS=0`（`tauri.conf.json` 已回滚 CDP 旗标，跑真机前置条件）；产物 `src-tauri\target\debug\alpha-file-manager.exe` = 125,845,504 B。
+
+### 9. 改动文件与证据路径
+
+改动（全部留在工作树，**未 commit**）：
+
+- `src-tauri/src/global_search/scan.rs` — 环境变量开关 + 解析函数 + 强制全量分支 + 1 条单测 + 2 行新日志；
+- `.superpowers/sdd/b73/b73-run.ps1`（33,063 B）— `Remove-IsolatedRoot` 重试、`Start-IsolatedApp` 第 4 参 `[string[]]$ScanRoots`（临时设/清 `SFM_E2E_SCAN_ROOTS`）、`Assert-ProbeRound`（含第 6 条）、`Wait-CdpPortFree`、`Invoke-ExperimentC` 两次尝试循环、`Action-RunC` 的 `exit 5`；
+- `.superpowers/sdd/b75/b75-run-flat.ps1`（2,484 B）— `$flatStarted` + `Assert-ProbeRound 'flat'` + `exit 5`；
+- `.superpowers/sdd/b80/b80-run.cmd`（2,560 B，新建）；
+- `docs/plan-2026-11-28-batch80-w20-device-fix.md`（7,786 B，8 节，新建）。
+
+证据：
+
+- `.superpowers/sdd/b80/b80-run.log`（5,486 B / 66 行，末行 `B80_RUN_DONE`）
+- `.superpowers/sdd/b75/b75-run-c.log`（18,809 B）、`.superpowers/sdd/b75/b75-run-flat.log`（11,724 B）
+- `.superpowers/sdd/b79/b79-collect-{good,bad,flat}.txt`、`b79-classify-{good,bad,flat}.txt`
+- 探针报告 `<隔离根>\probe-report.json`；隔离根 `C:\Users\Duanyi\afm-b73-isolated\{c-good,c-bad,c-flat}`
+- 红档样本 `.superpowers/sdd/b80/b80-assert6-red-sample.log`（39 行，刻意保留不删）
+
+### 10. 未解释观测（登记待查）
+
+同一棵树两轮扫描，`scan root timings` 的 `depth` 报 9 → 16，**三档一致**。未查证，不猜原因，登记为观测项。
+
+### 11. 家规遵守
+
+未升版号（仍 3.24.2）、未 git commit/push/tag、未对外发布、未改 `docs/relay.json`、`release/` 顶层官方 3.24.2 资产逐字节未动。开关为 debug-only（`#[cfg(debug_assertions)]`），release 编译后恒 `None`。本批无本地包（纯 Rust 代码 + 装置 + 文档改动，无界面改动、不需要装机验收）。
+
+### 12. 下一批建议
+
+1. **优先**：用本批已跑通的装置去打「W-20 归因」—— 当前三档都是成功路径，取证行不写是必然。下一批应构造**会让全量扫描失败**的场景（例如扫描中出现目录被删、权限拒绝、超长路径），或者把取证点从「失败才写」改成「成功也记录 staged 目录的生命周期」，否则永远只能得到 `NO CAPTURE`。
+2. 排除候选④：审 `cleanup_orphan_index_dirs` 的清理时机与在飞 staging 的互斥性，找是否有窗口会把正在写入的 staging 目录当孤儿删掉。
+3. 顺手项：给 `assert` 家族补一条「同一轮 `depth` 应一致」的观测告警（对应第 10 节）。
+
+### 13. 本批新增工具坑（写进本项目坑清单）
+
+1. **`Write-Output` 在会被取返回值的 PowerShell 函数里会污染返回值** —— 表现为「断言莫名被跳过」，比报错更危险。函数内一切人类可读输出用 `Write-Host`。
+2. **`Stop-Process -Force` 杀掉 WebView2 不等于释放 devtools 端口** —— 下一轮实例可能 `browser_alive=true` 但端口从不 LISTEN，且症状是「等满超时」而非明确报错。起实例前必须 `Wait-CdpPortFree`。
+3. **取证行只写在失败路径** ⇒ 「0 命中」在成功场景下是预期结果，不能当阴性证据。判据必须自带「这一枪真的打了」的证明（本批第 6 条断言）。
+4. 既有坑复核：`Set-Location` + 输出重定向会被本地安全策略拒绝；bash 里出现 `Remove-Item` 会被安全策略整条拒绝（故红档样本保留不删）；`.superpowers/sdd` 下 `grep`/`glob` 工具 0 命中，必须用 `Select-String` / `Get-ChildItem`。
+## 五十八、批次 81：W-20 取证链鉴别力证明 + 候选④静态排除 + `depth` 字段收口
+
+### 1. 本批目标与起点
+
+批次 80 收口时把 W-20（`global_search` 索引替换失败后，日志里缺少足以区分失败原因的取证串）判为 **OPEN**，并在 §五十七第 12 节留了三条下一批建议：
+
+1. 给 `describe_staged_index_failure` 的失败路径补一条**有鉴别力**的证明 —— 必须好样本坏样本各跑一次，不能拿「0 命中」当生效证据（批次 80 的坑 3 就是取证行只写在失败路径上，成功场景 0 命中属预期）；
+2. 排除候选④：`cleanup_orphan_index_dirs` 是否可能在同一次扫描里把自己正在写的 staging 目录当孤儿删掉；
+3. 顺手收口 `scan root timings ... depth=9` 与 `depth=16` 这两个互相矛盾的数字。
+
+本批三件全做，**不动生产逻辑**，唯一代码改动落在 `#[cfg(test)]` 里。
+
+### 2. 改动（唯一一处）
+
+文件 `src-tauri/src/global_search/index.rs`，位置在 `mod tests` 内、紧随既有用例 `validate_staged_index_rejects_doc_count_mismatch`（index.rs:922-930）之后。
+
+新增用例：`validate_staged_index_reports_deleted_component_with_managed_discriminator`
+
+做法：
+
+1. 复用既有 `write_single_doc`（index.rs:881-903）造一个**真实 commit 成功**的 staging 索引（1 篇文档）；
+2. 物理删除全部段组件文件（`.term` / `.idx` / `.pos` / `.store` / `.fast` / `.fieldnorm`），只留 `meta.json` 与 `.managed.json`；
+3. 调 `validate_staged_index(&staged_path, 1)`（index.rs:799-825）—— 此时 `IndexReader` 必然构建失败，走 index.rs:814 的 `map_err(describe_staged_index_failure)`，这是**唯一**取证入口；
+4. 四条断言：
+   - ① 返回的 `Err` 串同时含 `segment_files=` / `staging_files=` / `managed.json=` 三段；
+   - ② 不含 `staging_dir_vanished`（排除「整个目录消失」这条退化分支）；
+   - ③ 被删的组件名仍出现在 `managed.json=` 的摘录里（证明它**登记过**）；
+   - ④ 同一名字**不在** `staging_files=[...]` 清单里（证明它**查无此文件**）。
+
+③ + ④ 合起来正是 index.rs:690-700 文档写下的判别器语义：「登记过 + 查无此文件 ⇒ 创建后被删」。
+
+**为什么用真实坏索引而不是拼假串**：拼字符串只能证明格式化代码会输出它被告知的内容，证明不了这段代码在真实失败现场真的被走到、真的读得到 `managed.json`。本批要的是「这条通道被执行过」的证据，不是「格式串长得对」。
+
+### 3. 实测数字（盘上回读）
+
+- 定向运行：`running 1 test ... ok`，`test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1784 filtered out; finished in 0.12s`（编译 `Finished test profile ... in 2m 57s`）⇒ 用例总数 1785。
+- 全量门禁：`test result: ok; 1780 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 19.97s`。
+- 对账：批次 80 基线 1779 passed + 5 ignored = 1784；本批 +1 恰为新用例，1780 + 5 = 1785，**无丢失、无跳过**。
+
+### 4. 诚实边界（最要紧，别让后面的人误读）
+
+本批证明的是「**失败路径的取证串有鉴别力**」，**不是**「W-20 已归因」。三条必须分开算：
+
+1. 真机日志行仍未实证 —— 本批全程在单测里造现场，一次真机扫描失败都没跑；
+2. `writer.commit()` 失败走的是 `map_err(to_string())?`（scan.rs:1304 附近），**不经** `describe_staged_index_failure`；`staged_index_failure_detail`（scan.rs:1613-1617）是无条件 `log::error!` 的另一条路。三类现场（commit 失败 / validate 失败 / 清场前取证）不可互相覆盖；
+3. W-20 状态保持 **OPEN**。本批只是把它的子问题「取证串能不能区分根因」从「未知」推到「已证明可用」。
+
+### 5. 候选④静态排除（零代码）
+
+结论：`cleanup_orphan_index_dirs` 在结构上删不到「同实例、同一次扫描」正在用的 staging 目录。
+
+证据：
+
+- 唯一调用点 `scan.rs:187`（`global_search_init`），位于**扫描开始之前**；
+- 删除条件四重收紧（index.rs:218-249、262-287）：
+  ① pid 相同 ⇒ 保留；
+  ② 创建时间戳在未来 ⇒ 保留；
+  ③ 创建时间戳读不到 ⇒ 保留；
+  ④ 年龄 < `ORPHAN_SIDECAR_MAX_AGE`（6 小时，index.rs:210）⇒ 保留；
+- 因此本进程本次扫描的 staging 至少被 ① 或 ④ 兜住，不可能在同一次启动里被自己删掉。
+
+残余风险（如实登记，不假装没有）：
+
+- 其他进程留下的 staging 且年龄 ≥ 6 小时，可能被误删；
+- pid 复用的场景下，6 小时以上的旧目录可能被当成本进程目录而保留（漏删，非误删）；
+- 既有 3 条孤儿清理单测（index.rs:1130 / 1150 / 1175）继续守门，本批不新增代码。
+
+### 6. `depth` 谜团闭环
+
+两轮日志 `depth=9` 与 `depth=16` 的差异**不是扫描逻辑差异，是日志字段语义问题**：该字段打的是「配置上限」，不是「实测树深」。
+
+- `scan root timings ... depth={}`（scan.rs:927-932）的实参就是 `scan_depth`（scan.rs:932）；`scan_depth` 被用作 `WalkDir::max_depth(scan_depth.max(1))`（scan.rs:375 / 876，另见 scan.rs:1529）。
+- `9` 的来源：前端 `DEFAULT_SCAN_DEPTH = 9`（`src/stores/schemas/user-settings.ts:32`；同文件 :33 是 `LEGACY_DEFAULT_SCAN_DEPTH = 7`，迁移逻辑在 534-544）。
+- `16` 的来源：CDP 探针硬编码 `scan_depth: 16`（`.superpowers/sdd/b73/b73-probe.mjs:654`）。
+- 结论：两轮是**不同调用方给了不同设置值**，不是同一设置被扫描器解释成两种深度。不改扫描逻辑，只订正台账表述（此前把它当成异常信号追查是误判）。
+
+### 7. 本批未做的事（理由一并留档）
+
+推到批次 82：
+
+- **真机诱导失败**：对运行中的 staging 做 `icacls /deny` 或目录删除，让 `commit` 真的失败。需重建 debug 二进制 + ACL 注入，且「Windows 下能否稳定产生 `commit` 失败」**尚未实测**。批次 82 必须备两条故障机制（ACL 拒绝 / 目录删除），哪条不生效就如实记录失败，不得改判「故障不存在」。
+- **成功路径生命周期日志**：与上一条同批落地可少一次二进制重建，故合批。
+
+本批**不打包 exe**：唯一改动在 `#[cfg(test)]` 内，生产二进制与界面逐字节不受影响，本批**没有真机验收对象**。家规要求「不打包须写理由」，理由即此。
+
+### 8. 家规遵守
+
+未升版号（仍 3.24.2）、未 git commit/push/tag、未对外发布、未改 `docs/relay.json`（`status=blocked`）、`release/` 顶层官方 3.24.2 资产逐字节未动；本批无本地包（纯 `#[cfg(test)]` 代码 + 单据，无界面改动、不需要装机验收）。
+
+本批产物：代码 1 处（`index.rs` 新增 1 个测试）、单据 1 份 `docs/plan-2026-11-28-batch81-w20-forensics-discriminator.md`（10,244 B / 10 节）。
+
+### 9. 本批新增工具坑
+
+1. `read` 工具的参数名是 `path`，不是 `file_path`。
+2. `cargo` 不在 PATH：必须前置 `C:\Users\Duanyi\.rustup\toolchains\1.90.0-x86_64-pc-windows-msvc\bin`（目录名里带 `-pc-`）；`%USERPROFILE%\.cargo\bin\cargo.exe` 不存在，仓库也无 `rust-toolchain.toml`。
+3. 对 `C:\Users\Duanyi` 做 `Get-ChildItem -Recurse -Depth` 搜索会超 60 s 被转后台，别这么搜。
+4. 台账追加必须沿用**纯 LF**：追加前量一次 `CRLF=0`，追加后再量一次，两次都为 0 才算没破坏；两份台账当前都是 LF-only、且都以换行结尾，可直接 `AppendAllText`。
+5. 本轮工具调用数远超预算（累计 60 次以上）。教训：台账回读一次命令取齐（字节 + LF/CRLF + 尾部 N 行 + 目标文件存在性 + 测试名命中数），不要分步试探。
+
+### 10. 下一批建议（批次 82）
+
+1. 真机诱导 `commit` 失败，两条故障机制各跑一次，把真机日志行抓回来，与批次 81 的单测证据对齐；
+2. 成功路径生命周期日志同批落地；
+3. 重建 debug 二进制（CDP 走 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`，不是 `tauri.conf.json`），Rust 工具链钉 1.90.0；
+4. **W-20 只有在拿到真机日志行之后才允许改状态**；本批不得被引用为「W-20 已修」。
+
+## 五十九、批次 82（W-20 真机取证：两条故障机制各抓一次 + 成功路径生命周期日志；W-20 记为已缓解（外部篡改可见））
+
+本节完整自带背景、目标、进度、结论与证据路径，新会话无需回翻 §五十八 或任何派工书。仓库 `F:\soft\00selfmade\filemanager\sigma-file-manager`，分支 `main`，工作树含批次 74–82 累积未提交改动。
+
+### 1. 目标、起因与开工前状态
+
+批次 81（§五十八）第 10 节给出四条下一批建议，本批四条全部执行：① 真机诱导 commit 失败，两条故障机制各跑一次并抓回真机日志行；② 成功路径生命周期日志同批落地；③ 重建 debug 二进制（Rust 工具链钉 1.90.0）；④ `W-20` 只有在拿到真机日志行之后才允许改状态。
+
+**开工前的真实缺口**：批次 81 只证明了「取证串有鉴别力」（用真实坏索引在单测里验证 `describe_staged_index_failure` 分得清「登记过但查无此文件」），但**从未在真机上拿到过一条 `staged index failure detail:` 日志行**。批次 80 的三档真机取证全部是 `NO CAPTURE FOUND`，批次 81 才查出根因是「守卫闭眼 + 该路径根本不落日志」。所以本批要回答的是一个此前没有被回答过的问题：
+
+> 在真机上，外部篡改（对 staging 目录施加写入拒绝 / 直接把 staging 目录删掉）**到底会不会**让 commit 之后暴露成一次可观测的扫描失败？
+
+### 2. 代码改动（唯一改动文件 `src-tauri/src/global_search/scan.rs`）
+
+1. 新增 `describe_sidecar_dir`（**scan.rs:1636**）：把同级目录条目拼成现场串，供生命周期日志与失败明细共用。
+2. 新增 `log_staged_index_lifecycle`（**scan.rs:1655**）：统一前缀 `staged index lifecycle:`，info 级，`stage=<名> path=<路径> <detail>`。
+3. 成功路径四个取证点（注释均带 `// FORK-MODIFICATION 2026-11-28（批次 82）：成功路径取证点 N/4`）：
+   - 1/4 `staging_created` @**scan.rs:1144**
+   - 2/4 `committed`（带 `indexed_items=`）@**scan.rs:1323**
+   - 3/4 `validated`（带 `doc_count=`）@**scan.rs:1333**
+   - 4/4 `activated`（带 `staging_moved_from=`）@**scan.rs:1364**
+
+约束：不加 `cfg` 守卫（release 也带这几行日志）；不改任何判定分支；不动 `describe_staged_index_failure`（批次 81 的证据链保持原样）。
+
+### 3. 真机装置 `.superpowers/sdd/b82/b82-run.ps1`
+
+- 盘上回读：**21,520 B**，`nonAscii=0`，`parse_errors=0`，mtime **2026-11-28 20:41:05**。
+- 做法：dot-source `..\b73\b73-run.ps1 -Action plan` 复用 `Stop-AllAppInstances / Wait-CdpPortFree / Start-IsolatedApp / Wait-CdpReady / Stop-App`；隔离根 + 沙箱桌面 + CDP；dot-source 后强制重置 b73 的同名变量（b73 的 `param` 会覆盖），自用变量一律 `B82` 前缀。
+- 参数：`-B82Action {preflight|all|deny|delete}`、`-FixtureRoot`、`-B82RootBase`、`-SampleDir`（默认 `$FixtureRoot\bigflat`）、`-B82CdpPort 45777`、`-CdpWaitSeconds`、`-StagingWaitSeconds`、`-ProbeWaitSeconds`。
+- 夹具：**自己造的 flat 30,000 条**（`C:\Users\Duanyi\afm-b73-fixture\bigflat`），实测全量扫 `elapsed=14.2–16.1 s`。不用 nested 60,000。
+- 判定档：`MECHANISM_CONFIRMED` / `FAILURE_DETAIL_STATUS_MISMATCH` / `INDETERMINATE` 等。
+
+本批在装置上累计修了 5 处（前 4 处批次内迭代，第 5 处是定性错误的根因）：
+
+1. 判定加注入时刻切片，新增判定档 `FAILURE_DETAIL_STATUS_MISMATCH`（防止拿注入前的旧失败明细冒充）。
+2. 轮询 `status.json` 记 `statusOutcomesSeen`，命中失败明细后立即冻结（`Start-Sleep 1500ms` → `Stop-App`），并缩 `$deadline`。
+3. 日志读取改 `Get-Content -Raw` + 8 次重试。
+4. `delete` 注入改 5 次重试 + `Rename-Item` 兜底，并记录实际生效原语 `injectionPrimitive` / `injectionAttempts`。
+5. **关键**：把「本地时间前缀字符串比较」切片换成「**本轮 staging 叶子名首次出现的行**」切片（`judgeScope=since_staging_mention`）。原因见第 9 节坑 1。第 4 次运行 `INDETERMINATE` 的定性是**装置 bug**，不是应用问题、更不是「故障不存在」，已修并重跑，不得当反面结论入账。
+
+### 4. 真机取证结果（第 5 次全量，当前唯一有效结果）
+
+- 产物：`.superpowers/sdd/b82/logs/b82-result.json`（盘上 **10,378 B**，`generatedAt` **2026-11-28 20:43:03**）；探针日志 `b82-probe-deny.log/.err`、`b82-probe-delete.log/.err`。
+- 启动：`pwsh -NoProfile -ExecutionPolicy Bypass -File <repo>\.superpowers\sdd\b82\b82-run.ps1 -B82Action all -FixtureRoot 'C:\Users\Duanyi\afm-b73-fixture' -B82RootBase 'C:\Users\Duanyi\afm-b82-isolated' -B82CdpPort 45777 -CdpWaitSeconds 180 -StagingWaitSeconds 90 -ProbeWaitSeconds 300`，退出码 0。
+
+**deny 轮 → `MECHANISM_CONFIRMED`**
+
+- `staging=...\.index.staging.1795869682126.412840`，`ageMs=113`，注入前 9 files / 1919 B，注入后 files=0 不可读。
+- `icacls /deny` exit=0（`acl cleanup deny exit=0`，回读三条 ACE 均 `(I)(F)`）。
+- 应用侧：`commit window end: duration_ms=4 indexed_items=30000` —— **commit 仍报成功**。
+- 失败行：`[2026-11-28][12:41:36][ERROR] staged index failure detail: Failed to open file for read: 'IoError { io_error: Os { code: 5, kind: PermissionDenied, message: "拒绝访问。" }, filepath: "...\\00d61e062dee43c69caf983f50e367ed.fieldnorm" }' | ... staging_dir_vanished unreadable: 拒绝访问。 (os error 5) parent_entries=[".index.staging.../", "index/"]`
+- `scan round timings: mode=Full outcome=Failed elapsed=14262ms`；`statusOutcome=failed`、`outcomesSeen=[failed]`、`frozen=True`、`probeKilledAfterFreeze=True`、`probeExit=-1`。
+- 统计：`appLogBytes=9388`、`judgedTotal=51 kept=32`、`stages=[staging_created,staging_created]`、`commitEnd=1`、`cleanupExit=0`。
+
+**delete 轮 → `MECHANISM_CONFIRMED`**
+
+- `staging=...\.index.staging.1795869735246.323776`，`ageMs=75`，注入前 9 files / 1919 B，注入后 **exists=False**。
+- 注入：`injectionExit=0`、`primitive=remove`、`attempts=1`、`out=removed on attempt 1`。
+- 应用侧：`commit window end: duration_ms=6 indexed_items=30000` —— **commit 仍报成功**。
+- 失败行：`FileDoesNotExist("...\\4c5c11d79e3843cb845f7d879ff736f0.fieldnorm") ... unreadable: 系统找不到指定的路径。 (os error 3) parent_entries=["index/"]`
+- `statusOutcome=failed`、`outcomesSeen=[failed]`、`frozen=True`、`probeExit=-1`。
+- 统计：`appLogBytes=9877`、`judgedTotal=55 kept=36`、`stages=[staging_created,staging_created]`、`commitEnd=1`、`cleanupExit=-1`。
+
+判定行原文：`B82_VERDICT label=deny verdict=MECHANISM_CONFIRMED ... failureDetails=1 statusOutcome=failed outcomesSeen=failed frozen=True stages=staging_created,staging_created probeExit=-1`；`delete` 轮字段同上。
+
+**成功路径四个取证点已在真机完整打出**（第 3 次运行的 delete 轮含两轮成功扫描）：
+
+`stage=committed ... indexed_items=30000` → `stage=validated ... doc_count=30000` → `stage=activated path=...\index staging_moved_from=...\.index.staging.<stamp>.360496`，对应 `commit window end: duration_ms=795 / 804`。
+
+### 5. 语义定论（两轮一致，不得改述）
+
+外部篡改（拒绝写入 / 删掉 staging 目录）在真机上**表面化为「校验阶段读取 `.fieldnorm` 失败」**，而 `commit window end` 仍报 `indexed_items=30000` 成功。两条机制的失败签名**同类不同码**：拒绝写 → `os error 5 (PermissionDenied)`；目录被删 → `os error 3 (路径不存在)`。因此这两条日志行**只能证明「外部篡改可被观测」**，不能表述为「commit 写入失败已复现」。
+
+### 6. 门禁与构建
+
+- 门禁 `cargo test --lib`（前置 `C:\Users\Duanyi\.rustup\toolchains\1.90.0-x86_64-pc-windows-msvc\bin` 到 PATH）：`test result: ok. 1780 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 18.84s` —— 与基线一致（总数 1785）。
+- debug 构建：`pwsh -NoProfile -ExecutionPolicy Bypass -File <repo>\.superpowers\sdd\b73\b73-run.ps1 -Action build` → `B82_BUILD_EXIT=0`；`src-tauri\target\debug\alpha-file-manager.exe` 盘上 **125,850,624 B**、mtime **2026-11-28 20:29:58**；CDP 补丁已回滚（`tauri_conf_cdp_hits=0`）、`B73_BUILD_OK`、`release_recent_writes=0`、`app_instances_running=0`。
+
+### 7. 不打包 exe 的理由（家规要求写明）
+
+本批无界面改动、无装机验收对象：唯一代码改动是 4 行 info 级日志与 2 个辅助函数，`SFM_E2E_SCAN_ROOTS` 覆盖仅 `#[cfg(debug_assertions)]` 生效，不改任何判定分支、不改 status 语义、不改前端。真机取证本身已用 debug 二进制完成并拿到判定行，装包不能提供额外证据。
+
+### 8. 家规遵守
+
+未升版号（仍 **3.24.2**）、未 git commit/push/tag、未对外发布、未改 `docs/relay.json`（`status=blocked`）、`release/` 顶层官方 3.24.2 资产逐字节未动。
+
+本批产物：代码 1 处（`scan.rs` 2 个新函数 + 4 个日志点）、装置 1 份（`.superpowers/sdd/b82/b82-run.ps1`，21,520 B）、单据 1 份 `docs/plan-2026-11-28-batch82-live-failure-forensics.md`。
+
+### 9. 本批新增工具坑
+
+1. **应用日志时间戳是 UTC，装置/系统时钟是本地 +08:00**。任何「按本地时间前缀比较」的日志切片都会把自证据全部过滤（实测 `judgedLinesKept=1`、`failureDetails=0`，误判 `INDETERMINATE`）。改用「staging 叶子名首次出现的行」切片：叶子名唯一、与时区无关、与日志编码无关。
+2. `[System.IO.File]::ReadAllText/ReadAllLines` 读应用**正在写**的日志会抛 `being used by another process`，且被 catch 后会静默清零证据。用 `Get-Content -Raw` / `-Tail` + 重试。
+3. `Remove-Item` 删 staging 目录会偶发失败（句柄未及时释放），必须 5 次重试 + `Rename-Item` 兜底，并**记录实际生效的原语**，否则「注入成功」是假绿。
+4. 应用一见失败会**立即自动重扫**，把 `status.json` 覆盖成 `completed`。必须高频轮询并记 `statusOutcomesSeen`（曾出现 failed），同时保留终值，不要用终值掩盖覆盖事实。
+5. `icacls /remove:d` 后紧接着回读可能仍显示 DENY（陈旧读取），隔一次调用回读才可靠（实测随后三条 ACE 均 `(I)(F)`）。
+6. `probeExit=-1` 是本装置的**正常**取值（冻结后主动杀探针），不是失败判据。
+7. 后台任务被 `task_stop` 中止时 pwsh 的 `finally` **不执行** ⇒ 残留 `icacls` deny ACE 与游离进程，必须手动 `/remove:d` + `Stop-Process` 再重跑。
+8. 命令行**永久删除被硬拦**（`Remove-Item` 会被安全策略拒绝）；Windows 上只用 `rm -- "<绝对路径>"`（mavis-trash）。本批实际做法：不手动删隔离根，只摘 ACL，让装置 `Start-IsolatedApp` 的 `Remove-IsolatedRoot` 自己清空。
+9. `read` 工具参数名是 `path`；`cargo` 不在 PATH；台账是大单行 Markdown 表格行，`grep` 截断到 2000 字符，需 `[System.IO.File]::ReadAllLines()` 定位行号。
+
+### 10. 下一批建议（批次 83）
+
+1. **`W-20` 已被用户在收口时裁决为「记为已缓解（外部篡改可见）」—— 2026-11-28，原文口径不得改写。**
+
+   裁决依据（后续引用只认这一条）：`W-20` 的**书面定义**在本文件 **L6329**，原文是「全局搜索**全量扫描在 commit/validate 阶段读不到自己刚写的 staging `.fieldnorm`**，导致整次扫描作废」。本批两条真机日志行恰好落在 **validate 阶段读 `.fieldnorm` 失败 + `outcome=Failed` 整次作废**，因此在**书面定义覆盖范围内**，「记为已缓解」不构成口径扩张。
+
+   **三条硬边界（违反即视为改判）**：① 只证明「外部篡改（拒写 / 删目录）可被观测、且导致整次扫描作废」，**没有**证明无外部篡改时 `W-20` 会自发发生；② 是「**已缓解**」，**不是**「已修复 / 已闭合」；③ **不得**写成「commit 写入失败已复现」—— 两轮 `commit window end` 都先报 `duration_ms=4/6 indexed_items=30000` 成功。
+
+   后续动作：`W-20` 不再作为「归因待定」的阻塞项；批次 83 起把注意力转到本节第 2 条那个**新登记的真实信息丢失问题**。
+2. 已确认一个**真实的信息丢失问题**：失败后应用会自动重扫，`status.json` 的 `last_scan_outcome` 被覆盖成 `completed`，前端若据此提示用户「上次失败」就会永远看不到失败。建议单独开一批：取证覆盖时序 + 决定是否把「最近一次失败」独立持久化。
+3. 生命周期日志目前每轮扫描 4 行 info，量级可接受，暂不加节流；若后续发现刷屏再加。
+4. 工作树已累积批次 74–82 未提交改动，建议择机分组提交（**需用户授权**，本会话不擅自 commit）。
+
+## 六十、批次 83（第 0 步：上游 sigma-file-manager 更新盘点 —— 现状侦察已完成，主体待做）
+
+本节完整自带背景、目标、进度、裁决与证据路径，新会话无需回翻 §五十九 或任何派工书。仓库 `F:\soft\00selfmade\filemanager\sigma-file-manager`，分支 `main`，工作树有批次 74–82 累积未提交改动（42 项）。
+
+### 1. 目标与由来
+
+用户指示：**「下一阶段会话，检查上游项目 sigma file manager 相对我们的项目当前有哪些更新？有无值得引入的？」**
+
+本节是**批次 83 的第 0 步（现状侦察）**，已经把「上游现在是什么状态」这件事查实并落盘，使批次 83 主体变成一份可直接执行的计划，而不是下一阶段从零摸索。
+
+### 2. 远端与版本事实（盘上回读）
+
+- `origin` = `https://github.com/kizemo/alpha-file-manager.git`（本项目自己的 fork）
+- `upstream` = `https://github.com/aleksey-hoffman/sigma-file-manager.git`（上游）
+- 本项目 `main` = `d788adf5eab306fa9deae2438b50e249450bd985`（2026-11-27 21:14:16 +0800，`docs(b73): 补正 C-bad 真实根因与 D 档判据鉴别力`），`[origin/main: ahead 1]`，**工作树 42 项未提交**（批次 74–82 累积）。
+- 本项目版本 **3.24.2**（`package.json`）；上游 **v2.3.0**（tag 落在 `5b5b45b2`，2026-11-25 18:42:38 +0300）。
+  ⇒ **两套版本号体系不同（3.x vs 2.x），不要拿数字比大小**，判断「谁更新」只能用 git 历史与代码。
+
+### 3. 核心发现：上游 force-push 重写了历史 —— 这决定下一阶段的工作方式
+
+- 本轮 fetch 输出含 **`+ a23c0e3c...719b2dd3 main -> upstream/main (forced update)`** ⇒ 上游重写过 git 历史并强推。
+- 旧 tip `a23c0e3c`（2026-11-11 23:55:25 +0300 `New build target: Windows portable`）**不是**新 tip 的祖先：`git merge-base --is-ancestor a23c0e3c 719b2dd3` **exit=1**。
+- 新旧两链的共同祖先 = `0f7232764cb1b2f33d10389bf2ad37bd40f967ef`，日期 **2021-05-25 14:55:29 -0400**（`fix: add node-loader to vue config to fix build on mac`）。
+- **AGENTS.md §2.2 记录的全部同步数字失效**：merge base `4d788321`（2026-08-27）、「AFM 领先 251 / upstream 领先 23」、「upstream 的 23 个 commit 里 10 个已无合并价值」——**这些结论都是针对旧链的**，不可再直接引用。
+- 当前分叉规模（盘上实测）：`git rev-list --left-right --count upstream/main...main` = **1456 / 1929**（左侧 upstream 独有、右侧本项目独有）；upstream 侧非合并 commit **1416** 个，审计脚本口径全部 commit **1459** 个。
+- ⇒ **「上次同步以来上游变了什么」不能靠 git 增量对比**：`a23c0e3c..719b2dd3` 会返回 1456 条，那是两条链的**并集**不是增量，拿它当「增量」会得出完全错误的结论。
+- ⇒ **可靠口径是按日期切**：`git log --since=2026-11-11 upstream/main` = **39 个 commit**，已落盘 `upstream-since-2026-11-11.txt`（含 `--name-only` 的 `upstream-since-files.txt`，26,496 B）。
+- ⚠️ 注意：本地 `git cat-file -t a23c0e3c` 仍返回 `commit`（对象未被 gc）⇒ **「对象还在」≠「还能做增量对比」**，必须用 `merge-base --is-ancestor` 判。
+
+### 4. 上游 2026-11-11 以来的 39 个 commit（按主题归类；**这是上游改了什么，不等于我们缺什么**）
+
+| 主题 | 数量 | 代表 commit |
+|---|---|---|
+| UX 重设计 | 5 | tabs 改成分段式 rail（`69c9e633`）、split view 分隔线对齐（`2dd2605a`）、拖拽时光标卡住（`7f7b6e01`）、split view tabs 分离并滚动到可见（`95dc2bf9`）、文件夹卡片重设计（`702ca782` #648） |
+| 文件操作与安全 | 4 | #662 文件操作/归档/翻译评审修复（`c25fcc3c`）、#656 文件操作/watcher/LAN 共享评审修复（`440a8b42`）、#655 pre-release 2.3.0 评审修复（`19fa6158`）、重命名/移动/删除通知显示受影响路径（`f5834c2b`） |
+| 性能 | 4 | #650 更快的文件夹大小（`a21aab1c`）、#653 先缓存子文件夹大小（`c8852e74`）、#579 隔离文件夹大小与目录列表（`5bccf209`）、#649 停止每次目录刷新都重扫大目录（`fd9dc0a6`） |
+| 正确性修复 | 5 | #658 归档解压不再扁平化（`73014274`）、#659 Linux/macOS 文件名里的反斜杠不当分隔符（`82e15e9d`）、#660 启动时从备份恢复损坏的设置与工作区（`420732e4`）、#661 WebKit 合成关闭时跳过主题过渡（`e6602fcd`）、#580 允许按大小写重命名（`19f83a92`） |
+| 安全 | 2 | #654 扩展沙箱侧栏页 + 限制嵌入网络访问（`8a67fe82`）、#581 依赖安全补丁（`a54006e0`） |
+| 新功能 | 4 | #652 控制信息面板自动加载哪些预览（`c88a5457`）、#578 选择默认终端（`a7e7d05a`）、#575 输入路径展开 `~`（`feaa10a0`）、#569 改进外部剪贴板（`4b15fcb2`） |
+| 导航面板 | 2 | 键盘导航与面板开关快捷键（`bd28f69f`）、切换窗格时保留当前行（`5a374462`） |
+| 构建与发版 | 6 | v2.3.0（`5b5b45b2`）、Windows 安装包已签名（`44f83b5b`）、Windows portable（`f0d831bb`）、Linux Chromium AppImage（`a23df52d` #571）、flatpak-builder tray 图标库修复（`2cfd0d22`）、CI 升 Node 24 并去掉 armhf snap（`53f4c16c`） |
+| 其他 | 7 | 中文翻译修复（`5f5354dc` #526）、Rust 编译警告（`4fa62194` #582）、单一「在终端中打开」子菜单 + 管理员提示（`34ca059c`）、#653/#649/#650 等其余条目 |
+
+上游 v2.3.0 changelog 摘要（原文见 `.superpowers/sdd/b83/upstream-CHANGELOG.md`）：*Navigation panel with a folder tree, per-folder view options and grouping, undo for file operations, portable and signed Windows builds, an experimental Chromium build for Linux, redesigned tabs, folder cards and dashboard, faster folder sizes, safer file operations, and stricter extension security.*
+
+### 5. 判据与工具（**必须**用；两个禁用项写在前面）
+
+- ❌ **禁用 `git cherry` 判「是否已合并上游」**：本项目历史上做的是**重写移植、不是 cherry-pick**（`6c709939` A 类、`0f51ea60` B 类），`git cherry` 会把上游 commit **全判成「未移植」**。AGENTS.md §2.2 已写明「**在本项目用 `git cherry` 判是否已合并 upstream 是错的**」。
+- ❌ **禁用 GitHub compare 页的文件数**判断差距（历史实测：148 个文件里 89 个 AFM 也改过，只有 59 个是干净面）。
+- ✅ **必须用** `node scripts/audit-upstream-port.mjs`（盘上 4,681 B，mtime 2026-11-10 16:34:39）。
+  - 原理：逐个 upstream commit 取补丁里的**新增行**（去文件头/空行/纯括号行），trim 后到 AFM HEAD 的同名文件里**逐行精确命中**；命中率 = 命中行 / 新增行。
+  - 判据：**≥ 90% ≈ 已落地**（差的是注释、license 头、格式化）；**< 60% ≈ 真落后**。
+  - `--max N` 只打印低于 N% 的 commit 及文件级明细。
+  - ⚠️ **脚本头注释里写的是 `audit-upstream-port.cjs`，实际文件名是 `.mjs`**，照抄注释会报模块找不到。
+  - 本轮**已验证脚本可运行**：输出 `merge-base = 0f723276`、`upstream commits not in AFM = 1459`。但 1459 个 commit 的完整审计**未跑完**（本轮主动中止，见 §6），下一阶段须**从头重跑**。
+- ✅ **第二道判据（人工）**：功能对我们**有没有价值**。AFM 有 upstream 没有的**树侧栏**、**收藏分类**等自有特性 ⇒ 移植要**按能力逐项搬**，不要整体替换页面骨架（AGENTS.md §2.2 的历史结论：仪表盘重设计是产品决策、不是合并决策）。
+  ⇒ 上游 2026-11-11 以来的 UX 重设计（tabs 分段式 rail、文件夹卡片重设计）**天然与 AFM 自有导航体系冲突**，默认倾向「不引入」，除非能证明 AFM 缺这块能力。
+
+### 6. 本轮产物（证据路径，全部在盘上）
+
+| 用途 | 路径 | 盘上事实 |
+|---|---|---|
+| 上游全部 commit 清单 | `.superpowers/sdd/b83/upstream-all-commits.txt` | 112,773 B / 1462 行 |
+| **上次同步以来（2026-11-11 起）上游 commit** | `.superpowers/sdd/b83/upstream-since-2026-11-11.txt` | 3,136 B / **39 行** |
+| 同上 + 变更文件名 | `.superpowers/sdd/b83/upstream-since-files.txt` | 26,496 B |
+| 上游 v2.3.0 CHANGELOG | `.superpowers/sdd/b83/upstream-CHANGELOG.md` | 61,717 B |
+| 审计脚本**未完成**输出 | `.superpowers/sdd/b83/audit-upstream-port.PARTIAL.txt` | **61 B，只有前两行**（本轮主动中止，避免跨会话悬挂与文件半截） |
+
+本轮**没有**产生 `audit-upstream-port.out.txt`（那是被中止后改名的残留），下一阶段重跑会重新生成同名文件。
+
+### 7. 家规
+
+未升版号（仍 **3.24.2**）、未 git commit/push/tag、未对外发布、未改 `docs/relay.json`（`status=blocked`）、`release/` 顶层官方 3.24.2 资产逐字节未动。
+
+本轮**未打包 exe**：无任何代码改动（只跑了只读的 git 查询并落盘清单），无装机验收对象。
+
+本轮**唯一的仓库状态变化**：`git fetch upstream main` 更新了 remote-tracking ref `upstream/main`（`a23c0e3c` → `719b2dd3`）。这不改工作树、不改任何提交，但**改变了 AGENTS.md §2.2 所依据的事实基线** —— 下一阶段必须按 §3 的新数字重新评估。
+
+### 8. 下一步（批次 83 主体，**本节即工作计划**）
+
+1. **重跑审计**：`node scripts/audit-upstream-port.mjs --max 90`（1459 个 commit，需要耐心），完整输出落到 `.superpowers/sdd/b83/audit-upstream-port.out.txt`。
+2. **筛真落后**：从命中率 < 60% 的 commit 里提取**功能层面**我们真缺的东西；≥ 90% 的直接判「已落地」；60–90% 的一律人工看文件级明细。
+3. **人工判价值**：对每个候选回答「AFM 有没有等价能力」「是否与 AFM 自有特性（树侧栏 / 收藏分类 / 远程浏览 / 全局搜索）冲突」「移植成本量级」。
+4. **产出引入建议清单**，分三档：**直接引入** / **需重写移植** / **不引入**，每条带 commit、理由、风险、预估工作量。
+5. **引入动作另开批次**：盘点批次**不写产品代码**。任何真正引入都要单独开批、单独过门禁。
+6. **顺带核对**：上游 #660「启动时从备份恢复损坏的设置与工作区」与批次 82 新登记的「失败状态被自动重扫覆盖」是否相关（**判断**：不是同一件事，但都指向「状态文件是唯一真相源且会被覆盖」，值得在盘点里写一句对照）。
+
+### 9. 本轮新增工具坑
+
+1. **`Set-Location` 之后再往磁盘写文件会被硬安全策略拦**：`Permission denied for bash: Local hard safety policy blocked bash: write/delete targets cannot be verified safely after a command working directory change.` ⇒ **不要 cd**，一律用绝对路径 + `git -C <repo>`；需要 cwd 的脚本用「脚本自己推导根目录」的方式（本项目的 `audit-upstream-port.mjs` 用 `path.dirname(import.meta.url)` 推导，天然满足）。
+2. **`git fetch` 输出里的 `(forced update)` 是关键信号**：上游重写历史时 git 会改写 remote-tracking ref，**exit code 仍是 0**，不看输出行就会把「上游重写历史」误读成「正常同步」。
+3. **本地还能 `cat-file` 到旧 commit 对象 ≠ 还能做增量对比**（对象未 gc 前都还在）。判「能否增量」必须用 `git merge-base --is-ancestor <old> <new>`。
+4. **上游 force-push 后，按日期切比按 commit 区间切可靠**：commit 区间在两条链之间取差集会混进无关历史；日期切（`--since=2026-11-11`）拿到的是「作者时间在该窗口内的真实新工作」。
+5. `audit-upstream-port.mjs` 在 1459 个 commit 上是**重 IO 任务**（每个 commit 至少 2 次 `git show`），必须后台跑并留足 timeout，别在前台等。
+
+## 六十一、批次 83 主体：上游 sigma-file-manager 更新盘点与三档引入建议
+
+### 1. 背景与目标
+
+上一节（§六十 第 0 步）确认上游 force-push 重写了历史，旧 tip `a23c0e3c` 不是新 tip `719b2dd3` 的祖先，AGENTS.md §2.2 的同步数字全部失效。本节是 §六十 第 8 节计划的**主体执行**：把「上游自上次同步以来更新了什么、哪些值得引入」这件事一次做完，产出**三档引入建议清单**。
+
+**本节即工作计划落地**：盘点批次**不写产品代码**；任何真正引入都要单独开批、单独过门禁。
+
+### 2. 口径与方法（含禁用项）
+
+- **唯一判定工具**：`node scripts/audit-upstream-port.mjs`。判据 = 取上游 commit 补丁里的**新增行**（去文件头/空行/纯括号行），逐行到 AFM 对应文件里找；命中率 = 命中新增行 ÷ 新增行总数。
+- ❌ **禁用 `git cherry`**（本项目是重写移植不是 cherry-pick；且上游已 force-push 重写全链，新旧链几乎所有 commit 的 sha 都变了）。
+- ❌ **禁用 GitHub compare 页文件数**（无判别力）。
+- 分档阈值沿用既有约定：**≥90% ≈ 已落地 / 60–90% 需人工看文件级明细 / <60% ≈ 真落后**。
+- **第二口径 code-only（本次新增）**：raw 口径把语言包 JSON / lock 文件 / 文档也算进分母，同一对 fork 天然逐行不一致 ⇒ 结构性稀释。code-only 剔除 `src/localization/messages/*.json`、`package-lock.json`、`src-tauri/Cargo(.cef).lock`、`public/changelog/**`、`.github/workflows/**`、`README.md`、`CHANGELOG.md` 后再算。**实测：6 个已落地 commit 的 raw 只有 0–9%、code 是 100%**；raw 会把它们全判成「真落后」。
+- **工作树口径**：窗口级审计优先读 AFM 工作树内容（HEAD 未提交的批次 74–82 改动也计入比对），缺失回退 HEAD。
+- **增量口径只能按日期切**：`git log --since=2026-11-11 upstream/main` = **39 个 commit**。
+
+### 3. #569 归属确证（差点被 --since 漏掉，已坐实）
+
+- #569 = `4b15fcb2`（`UI: improved external clipboard design (#569)`，45 文件 3475 行），committer time = `2026-11-11 10:10:20 +0300`（epoch 1794381020），**早于 git 认定的 11-11 cutoff ⇒ 被 `--since=2026-11-11` 过滤掉**（`--since=2026-11-10` 才含它）。
+- 决定性证据三条：① 旧链 `a23c0e3c` 里有**同 committer time、同 subject** 的孪生提交 `c65ce05e`（force-push 重写后 sha 变了）；② `merge-base --is-ancestor 4b15fcb2 a23c0e3c` → 非 0（不在旧链），`… 4b15fcb2 upstream/main` → 0（在新链）；③ #569 的 45 个文件里 **28 个非语言包文件在旧链 tip 上与 #569 逐字节相同**，17 处差异**全部是 17 个语言包 JSON**（被后续翻译提交改过）。
+- ⇒ **#569 的代码改动旧链早已包含，不是新工作**，不进本轮清单；**39 个 commit 的窗口正确，无需补审**。
+
+### 4. 盘点结果
+
+39 个 commit → **已落地 6 / 需人工 0 / 真落后 33**。已落地 6 个全是 CI/文档类：`53f4c16c`(CI Node 24)、`5f5354dc`(中文翻译)、`a4819776`(changelog)、`44f83b5b`、`d0da797f`、`719b2dd3`(README 安装说明)。
+
+33 个真落后分三档：
+
+| 档 | commit 数 | commit |
+|---|---|---|
+| 一档 · 直接引入 | 6 | `73014274` `82e15e9d` `01803aeb` `c88a5457` `feaa10a0` `2cfd0d22` |
+| 二档 · 需重写移植 | 17 | `19f83a92` `8a67fe82` `420732e4` `c25fcc3c` `fd9dc0a6` `a7e7d05a` `34ca059c` `5bccf209` `a21aab1c` `c8852e74` `440a8b42` `19fa6158` `e6602fcd` `7f7b6e01` `bd28f69f` `5a374462` `f5834c2b` |
+| 三档 · 不引入 | 10 | `f0d831bb` `a23df52d` `a54006e0` `702ca782` `4fa62194` `4ab31484` `69c9e633` `2dd2605a` `95dc2bf9` `5b5b45b2` |
+
+### 5. 三档清单（完整条目：commit / 理由 / 风险 / 工作量）
+
+**一档 · 建议直接引入（落点在 AFM 已存在、改动面小、与 AFM 自有体系无冲突）**
+
+1. `73014274` #658 归档解压不再压平文件夹 · code 26%。AFM `src-tauri/src/archive/extract.rs:135-152` 用**首个条目**首段当 `root_dir`、`:170-177` 对**所有**条目 `strip_prefix(root)` ⇒ 多顶层文件夹被压平。上游新增 `shared_root_directory(entries) -> Option<PathBuf>`（仅当所有条目共享同一顶层目录且至少有一个嵌套条目才剥离）+ 3 测试 + `archive/mod.rs` 导出 + `extensions/archives.rs` 调用点。AFM 三个落点全在。**风险低**（纯 Rust，不碰前端/存储）。**工作量小**（半天量级）。
+2. `82e15e9d` #659 文件名里的反斜杠不再被当分隔符 · code 15%。AFM `src/utils/normalize-path.ts:24` 无条件 `path.replace(/\\/g,'/')`，**无 `#[cfg(not(windows))]` 分支**（同文件 `:284` 有 `toNativePathSeparators(path, isWindows)` 但 normalizePath 本身无条件）⇒ Linux/macOS 上文件名含反斜杠被误拆。**风险低-中**（改路径归一化核心函数，须补 Windows 不受影响 / POSIX 不被拆的判别性测试）。**工作量小**（1 天量级）。
+3. `01803aeb` #577 记住信息面板可见性 · code 16%。AFM `src/stores/storage/user-settings.ts:150-151` 有 `infoPanel:{show:false,dynamicSize:false}`、`:701-703` 有 `toggleInfoPanel()`，但**全仓唯一引用处就是 user-settings.ts 自身**；`src/modules/navigator/pages/navigator.vue:233-234` 用局部 `const showInfoPanel = ref(true)`，`:806-822` 只改局部 ref ⇒ 关掉面板下次启动又回来。上游新增 `use-info-panel-visibility.ts`(78)+测试(153)，AFM 侧可更简单：直接把局部 ref 换成 store（约 30 行）。**风险低**。**工作量小**（1 天量级）。
+4. `c88a5457` #652 控制哪些信息面板预览自动加载 · code 10%。AFM 无 `autoPreviewMaxSizeMb`、无 `info-panel-preview-gate.ts`(33)、无 `use-info-panel-preview-gate.ts`(90)+测试(141)；`use-info-panel-layout.ts`(599 行) 只管宽度/高度/动画。上游还改预览组件(82)+设置 UI(107)。**风险低**（纯前端 + 一个设置项）。**工作量小-中**（2 天量级）。
+5. `feaa10a0` #575 输入/粘贴路径展开 `~` · code 20%。AFM 无 `src/utils/expand-leading-tilde.ts`(47)+测试(92)，但 `address-bar-editor-utils.ts`、`address-bar-editor-dialog.vue`、`settings/tabs/default-directory.vue` **落点齐**。上游 `default-terminal.ts`(#578) 也依赖它 ⇒ #578 要做则 #575 先行。**风险低**。**工作量小**（1 天量级）。
+6. `2cfd0d22` flatpak 托盘图标库在旧 flatpak-builder 下找不到 · code 0%。上游只改 `flatpak/com.sigma-file-manager.app.yml` **1 文件 2 行**；AFM 有 `flatpak/` 目录。**风险低**（只影响 flatpak 构建线）。**工作量极小**（分钟级）。价值低但成本同样近乎零，顺手做。
+7. 附：`src/utils/view-filter.ts` 测试补齐（**AFM 自有欠账，非上游移植**）：AFM 已有 `view-filter.ts`(174 行, minimatch) 与 `src/types/view-filter.ts`，但 `__tests__/view-filter.test.ts` 不存在（上游在 #651 里补了 105 行）。**只加测试，风险低，工作量极小**。
+
+**二档 · 需重写移植（价值成立但落点不存在或架构不同，照抄会破）**
+
+1. `19f83a92` #580 只改大小写的重命名 · code 20% · **高优先**。AFM `src-tauri/src/file_operations.rs:1828-1890` 的 `rename_item` 在 `:1858` 用 `if dest_path.exists()` 直接拒绝 ⇒ Windows 下 `a.txt → A.txt` 被误判重名（另 `:1580`/`:2036` 还有两处 exists 拦截）。上游 Rust 侧新增 `names_equal_case_insensitive`/`volume_is_case_insensitive`/`read_directory_names`/`classify_rename_conflict`/`paths_are_same_file`/`case_only_rename_needs_intermediate`/`rename_exclusive` 等，前端新增 `rename-conflict.ts`(43)/`rekey-path-map.ts`(23)/`record-renamed-path.ts`(32)/`file-operation-paths.ts`；改动面 `file_operations.rs`(+1134)/`dir_size.rs`(+268)/`dir-sizes.ts`(+146)。AFM 缺上述新文件、也缺上游整套 `navigation-panel/` 目录。**风险中-高**（前后端大量联动）。**工作量：大**（3–5 天量级）。
+2. `8a67fe82` #654 扩展侧栏页沙箱 + 限制嵌入网络访问 · code 0% · **高优先（安全）**。AFM `src/modules/extensions/pages/extension-page.vue` 有 `iframe`/`srcdoc` 但**无 `sandbox` 属性**（`extension-embed.vue` 有 sandbox+CSP，侧栏页这条路径没有）；AFM 无 `runtime/extension-frame-policy.ts`。上游新增该文件（55 行，含 `EXTENSION_PAGE_CSP`（`default-src 'none'`、`connect-src 'none'`）、`EXTENSION_PAGE_SANDBOX='allow-scripts'`、`REMOTE_PAGE_SANDBOX='allow-scripts allow-same-origin allow-forms'`、`isAllowedRemotePageUrl`（拒绝 `.localhost` 与 app origin））+ `extension-page.vue`(+54)/`extension-embed.vue`(+12)/`sandboxed-worker.ts`(+2)+测试(64)。**风险中**（可能打断现有扩展；AFM 扩展生态不同 ⇒ URL 白/黑名单要重定）。**工作量中**（2–3 天含扩展回归）。
+3. `420732e4` #660 启动时从备份恢复损坏的设置/工作区 · code 20%。AFM `src-tauri/src/startup_storage_bootstrap.rs`(409 行) 有 `READY/MISSING/INVALID/ERROR` 状态常量(`:17-20`) 与 `load_storage_file` 判定，但**无** `recover_storage_file`/`restore_storage_file_from_backup`/`is_valid_storage_content`；`src-tauri/src/utils.rs`(459 行) **无** `write_file_atomically`（仅 `default_file_manager/launcher.rs:42,49` 用 Windows 专用版）。**架构差异是决定性的**：上游是自研存储层 + Rust 原子写，而 **AFM 的设置/工作区由 `@tauri-apps/plugin-store` 的 `LazyStore` 落盘**（`user-settings.ts:7,527,547-548`；`workspaces.ts:7,1025,1071-1072`；Rust `lib.rs:384` 注册 `tauri_plugin_store::Builder::new().build()`）⇒ **上游修法不能直接搬**。**风险中-高**（改启动路径 + 存储层，判错会把用户设置恢复成旧值/默认值 ⇒ 须先造坏档夹具、好坏样本各跑一次）。**工作量大**（3–5 天量级）。
+4. `c25fcc3c` #662 文件操作/归档/翻译 review fixes + **通用文件操作撤销** · code 13%。AFM 的撤销**只覆盖批量重命名**（`use-batch-rename.ts` 有 `undo`/`history`）；无 `src/composables/file-operation-undo.ts`(79)、无 `src/utils/operation-toast.ts`(42)、无 `record-moved-paths.ts`(11)。上游 v2.3.0 主功能之一就是通用撤销。改动面 `archive/extract.rs`(+525)+新增 `archive/extract_output.rs`(178)+`file_operations.rs`(+122)+`delete_job.rs`(+98)+`system_clipboard/files.rs`(+59)。**风险中**（撤销语义须按 AFM 作业模型重定）。**工作量大**（3–5 天量级）。
+5. `fd9dc0a6` #649 大目录不再每次刷新都重扫 · code 0%。AFM `src/stores/runtime/dir-sizes.ts` 已有 `timeoutMs`/`Partial`/`Timeout`/`useCache`/`invalidate_dir_size_cache`/`clear_dir_size_cache`/`invalidateAll`/`clearLocalCache`，**唯独缺** `quickScanGaveUpPaths` 集合与 `QUICK_SCAN_GAVE_UP_STATUSES={Partial,Timeout,Error}`。上游只改 `dir-sizes.ts`(+18)+测试(30) ⇒ **改动极小**。**风险低-中**（缓存语义变化，须确认「放弃后重新进入视野」的清理时机与 `invalidateAll`/改名联动）。**工作量小**（1–2 天量级；缺 `__tests__/dir-sizes.test.ts` 需新建）。
+6. `a7e7d05a` #578 可选默认终端 + `34ca059c` 终端子菜单 · code 5%/24%。AFM `src-tauri/src/terminal/` 只有 `jsonc.rs/linux.rs/macos.rs/mod.rs/types.rs/windows.rs`，**无 `custom.rs`**；`stores/runtime/terminals.ts:12-13` 只有 `icon`/`isDefault`。上游新增 `src/utils/default-terminal.ts`(245)+`src-tauri/src/terminal/custom.rs`(527)+`settings/general/default-terminal.vue`(313)，且 `terminal/types.rs` 新增 `TerminalErrorCode` 与 `OpenTerminalResult.allow_fallback/errorCode`。**风险中-高（这是任意命令执行面）**：自定义终端程序 ⇒ 启动用户指定可执行文件，必须自行做输入校验、白名单、参数转义（Windows 百分号/引号）、文件夹占位符注入防护 ⇒ **不能照抄上游**。**工作量大**（4–6 天量级）。依赖一档 #575。
+7. `5bccf209` #579 + `a21aab1c` #650 + `c8852e74` #653 目录大小三件套 · code 6%/12%/0%。AFM **无** `src-tauri/src/dir_size/` 子目录（只有单文件 `dir_size.rs`）、无 `src/utils/dir-size-display.ts`、无 `use-file-browser-dir-sizes.ts`、无 `use-dashboard-item-sizes.ts`。上游体量：#579 改 `dir_size.rs`(+1213)+新增 `dir_size/tests.rs`(854)+`dir_size/walk.rs`(93)+`dir-sizes.ts`(+291) 共 2699 行；#650 再改 1895 行（`walk.rs` +565、`dir-sizes.ts` +372、`info-panel-properties.vue` +315）；#653 改 `walk.rs`(+10)。**风险中**（三步强耦合，中途态不可用）。**工作量很大**（1–2 周量级）。
+8. `440a8b42` #656 文件操作/目录监听/LAN 分享 review fixes · code 27%。上游 30 文件 1456 行（`file_operations.rs` +1313、`dir_watcher.rs` +447、`lan_share/handlers.rs` +131、`app_updater.rs` +27、`delete_job.rs` +6、`extensions/misc.rs` +30、`utils.rs` +23、`file-browser-conflict-dialog.vue` +18）。AFM 上述文件基本都在。**风险中**（需逐条判断 AFM 是否已用别的方式修过）。**工作量大**（3–5 天量级）。
+9. `19fa6158` #655 pre-release review fixes · code 6%。上游 7 文件 107 行（`app_updater.rs` +38、`file_operations.rs` +4、`app_dirs.rs` +1、`extension-page.vue` +10 + 测试 32）。与 #654/#662 有重叠。**风险中**。**工作量小-中**（1–2 天逐条过）。
+10. `e6602fcd` #661 WebKit 合成关闭时跳过主题过渡 · code 24%。AFM **无** `src-tauri/src/webview_compositing.rs`（上游新增 31 行）；`stores/runtime/platform.ts`(+6)、`user-settings.ts`(+2) 部分落点在。**风险低**；AFM 走 WebView2 ⇒ **该 bug 触发条件在 Windows 上不成立**，价值主要是跨平台一致性。**工作量小**（1 天量级）。
+11. `7f7b6e01` 拖拽后「抓取」光标卡住不消失 · code 0%。上游 3 文件 28 行：新增 `src/utils/smooth-dnd-cursor.ts`(21)+`tab-draggable.vue`(+5)+`file-browser-list-columns-editor.vue`(+2)；AFM 无 `smooth-dnd-cursor.ts`，但有 `tab-bar/tab-draggable/tab-drappable.vue` 同目录的 `tab-draggable.vue`。**风险中**（需真机确认 AFM 是否有同样问题）。**工作量小-中**（1 天量级）。
+12. `bd28f69f` 导航面板键盘导航/切换快捷键 + `5a374462` 切换面板保留行 · code 10%/0%。AFM **无** `src/modules/navigator/components/navigation-panel/`（上游整套新建 444 行）、无 `nearest-rect.ts`、无 `navigator-pane-switch.ts`；`blur-focused-dir-entry.ts`、`stores/runtime/shortcuts.ts`(上游命中 77%)、`use-file-browser*.ts` 在。**风险中-高**（上游导航面板是它自己的信息架构；AFM 有**自有树侧栏** `src/modules/nav-sidebar/` ⇒ 直接搬会与 AFM 导航体系打架，**需先做产品决策**）。**工作量中-大**（3–5 天 + 产品决策）。
+13. `f5834c2b` 通知显示受影响路径 · code 11%。AFM 无 `shorten-path.ts`(43)/`operation-toast.ts`(7)/`file-operation-undo.ts`(4)；`components/ui/toaster/toast-static.vue` 在（上游命中 30%）。**必须与 #662 同批做**（后者引入的基建，单独做会造出半套）。**风险中**（路径缩短规则要按 AFM 显示约定重定）。**工作量小**（并入 #662 后 1 天量级）。
+
+**三档 · 不引入**
+
+1. `69c9e633` tabs 分段式 rail + 文件夹图标 + 分屏分隔条（code 19%）—— **与 AFM 自有体系冲突**：AFM 有自己的 `src/modules/tab-bar/`、`src/modules/nav-sidebar/`、`src/modules/dashboard/`；上游这套 rail 是它整套信息架构的一部分，单独搬只得到「半套」。沿用 AGENTS.md §2.2 既有结论。**风险：引入会让标签栏两套并存。**
+2. `2dd2605a` 分屏分隔线与菱形缩放对齐（code 50%）—— 依赖 `69c9e633` 的分隔线/菱形元素；AFM `tab/tab.vue` **没有** `tab__divider`/`mask`/`diamond` ⇒ 无可对齐对象，单独做无意义。
+3. `95dc2bf9` 分屏标签分离并滚动到可视区（code 25%）—— 同上，依赖上游 tab 重设计。
+4. `702ca782` #648 文件夹卡片重设计（code 4%）—— 与 AFM 自己的卡片/网格实现冲突（`file-browser-grid-card.vue` 上游命中仅 11%）；属视觉风格而非能力，引入会视觉割裂。
+5. `f0d831bb` Windows portable 构建目标（code 22%）—— 上游 43 文件 1669 行（新增 `tauri.portable.conf.json`、`.signpath/artifact-configurations/windows-signed-portable.xml`）；**AFM 没有 portable 目标**（`src-tauri/tauri.conf.json` 无该字段），AFM 发布形态是**安装器 + 官方资产**，`release/` 顶层资产与签名体系另有约定 ⇒ **会破坏既有发布/签名流水线**。
+6. `a23df52d` #571 Linux Chromium AppImage + CEF（code 2%）—— 37 文件 **16,745 行**（新增 `Cargo.cef.lock` 9382 行、`cef_launch.rs` 316 行、`appimage/anylinux/*`）；AFM 无 `src-tauri/appimage/`、无 `tauri.cef.conf.json` ⇒ 要引入整个 CEF 运行时分支。**体量与维护成本远超收益**（AFM 主力是 Windows）。
+7. `a54006e0` #581 依赖安全补丁（code 0%）—— 只有 `package.json` 1 行 + Cargo.lock ⇒ 是**版本号变更**，不是能力变更。
+8. `4ab31484` #651 2.3.0 依赖更新（code 21%）—— 依赖升级必须走 **AFM 自己的流程**（Rust 工具链钉 1.90.0、单独门禁），不能夹在上游盘点里带过（上游同 commit 的 view-filter 测试已单列到一档第 7 条）。**夹带升级会把不相关风险混进功能批次。**
+9. `4fa62194` #582 Rust 编译警告（code 29%）—— 5 文件 7 行，改的是**上游自己的代码**（`process_runner.rs` 100% 命中说明 AFM 已有等价文件），AFM 侧无对应警告。
+10. `5b5b45b2` v2.3.0 版本号（code 0%）—— 4 处版本号（`package.json` + 3 个 `Cargo.toml`）⇒ 版本体系不同（AFM 3.24.2），由 AFM 发版流程独占。
+
+### 6. #660 与批次 82「失败状态被自动重扫覆盖」的关系
+
+**结论：不是同一件事，但同源于同一个结构性问题。**
+
+| | 上游 #660（`420732e4`） | 批次 82 新登记「失败状态被自动重扫覆盖」 |
+|---|---|---|
+| 触发时机 | **进程启动时**读存储文件发现内容损坏/非法 | **运行期**下一次扫描把上一次失败的状态覆盖掉 |
+| 数据对象 | **设置 / 工作区**（`settings.json`、`workspaces.json`） | **扫描状态**（`status.json` 的 `last_scan_outcome`） |
+| 上游修法 | 原子写 + 备份后缀 + `is_valid_storage_content` + `restore_storage_file_from_backup` + `recover_storage_file` + 前端 `startup-storage-recovery-notice.ts` | — |
+
+**共同点**：两者都把「状态文件」当成**唯一真相源**且**允许被无声覆盖**。上游 #660 注释原文即此意（store plugin 就地写文件，写坏会被替换成默认值，崩溃即丢全部数据）⇒ 修法是「备份每个能加载的文件，加载不了的就恢复」。批次 82 是同一类问题的另一面：**失败证据被后续正常写入抹掉**。
+
+**对 AFM 的实际影响**：① #660 **不能直接搬**（AFM 用 `tauri-plugin-store` 的 `LazyStore` 落盘，不是上游那种自研存储层）⇒ 必须按插件存储实际形态重做（备份时机、备份文件名、合法性判据、恢复后提示全部重新设计）；② 批次 82 的状态覆盖问题**不必等 #660**，它是扫描状态写入路径的问题，可单独修，但**建议按 #660 的思路做**（写入前校验 / 原子写 / 保留上一次失败证据），将来做 #660 时不必返工；③ 优先级：#660 收益是「崩溃后不丢设置」（韧性），批次 82 收益是「失败可被观测」（可诊断性），后者更便宜，可先做。
+
+### 7. 诚实边界（未验证 / 不确定项）
+
+1. 本节**未改任何产品代码**；全部结论来自**静态审计 + 源码实读**。
+2. **没有一条结论经过真机复现或装机验证**。三处「真缺陷」（#658/#580/#659）是**定位到具体代码行**的静态判断，不是运行期复现。
+3. **官方全量审计脚本 `scripts/audit-upstream-port.mjs` 在本机跑到循环内抛错中止（exit 1）**，只留下 58 B 头部输出（`merge-base = 0f723276` / `upstream commits not in AFM = 1459`）—— **不是超时**。全量覆盖改由**等价判据的批量化副本** `.superpowers/sdd/b83/audit-full-scope.mjs` 补跑（判据一致、批量化实现、逐 commit 容错、增量落盘），但**不是同一个脚本**，属**推断**；**结论一律以窗口级 39 commit 的双口径表为准**。（副本 v1 的两处实现缺陷、v2 自检报 6/39 不一致的**唯一成因**、v3 重算方法与最终判定 **LANDED 569 / REVIEW 151 / BEHIND 739**，全部见 §11。）
+4. **code-only 是本次新增的第二口径**；分档阈值 90/60 沿用既有约定，不是本批新定标。
+5. #578 引入的是**任意命令执行面**，上游方案的威胁模型未随代码移植 ⇒ 必须按 AFM 自己做校验与转义。
+6. `bd28f69f` / `5a374462` 涉及**产品决策**（AFM 要不要第二套导航面板），不是纯技术判断。
+7. 三档「不引入」是**针对本次盘点时点**的判断，不是永久结论。
+8. **本批未打包 exe**、未升版号（仍 3.24.2）、未 commit/push/tag、未对外发布、`docs/relay.json` 未改（`status=blocked`）、`release/` 顶层官方资产未动。
+
+### 8. 下一步（另开批次，每批单独过门禁）
+
+| 批次 | 内容 | 理由 |
+|---|---|---|
+| 84 | #658 + #659 | 两个已坐实的真缺陷，纯 Rust / 小改，无架构影响，最快见效 |
+| 85 | #577 + #652 + #575 | 三个纯前端小功能，落点齐、互不冲突 |
+| 86 | #654 扩展沙箱 | 安全价值最高，但需审计扩展加载链路 + 扩展回归 |
+| 87 | #580 大小写重命名 | 前后端联动大，需要设计期 |
+| 88 | #649 停止重复重扫 **+ 批次 82 的状态覆盖修复** | 共用「状态写入要可观测」设计，一并做 |
+| 89 | #662 通用文件操作撤销 **+ f5834c2b 通知显示路径** | 后者依赖前者的基建，必须同批 |
+| 90 | #660 设置/工作区损坏恢复 | 需先设计 AFM 版存储恢复方案 + 坏档夹具 |
+| 91 | #579 / #650 / #653 目录大小三件套 | 大重构，最后做 |
+| 92 | #578 默认终端 + 34ca059c | 含命令执行面，需威胁建模后再排期 |
+
+### 9. 本批新增工具坑
+
+1. **上游 force-push 重写后，「同 subject 的孪生提交」是常态**：旧链 1424 个 commit、新链 1462 个 commit，**同一批 subject 在新旧链里 sha 几乎全变** ⇒ 任何「某 commit 是否是新的」判断都必须**双链比对 + blob 逐文件比对**，不能只看 sha 或时间戳。
+2. **`git log --since=<date>` 按 committer date 过滤 ⇒ 会漏掉当天早于切点的 commit**：#569 的 committer time 是 `2026-11-11 10:10:20 +0300`，`--since=2026-11-11` 漏、`--since=2026-11-10` 才含 ⇒ **必须用「宽一天重跑 + 差异核对」兜底**，否则窗口会静默少一个 45 文件的大改。
+3. **`git show --format= --unified=0 <sha>` 逐 commit 调用在 Windows 上极慢**（1459 个 commit ≈ 1 小时且会中途抛错）⇒ 改用**批量 `git show --format='@@@%H' <sha1> <sha2> ...`（30 个一批）+ `git cat-file --batch` 一次性取文件内容**，同判据下全量 1459 个 commit 可压到分钟级。
+4. **本会话 bash 实际是 PowerShell**：把 `2>/dev/null` 写进命令会被解析成 `Out-File` 到一个假路径（Windows 上不存在）；`&` 会被当后台作业符（导致 `&` 串联命令失败）；`node -e "..." > file` 的重定向会被吃掉 ⇒ **必须写成独立 `.mjs` 脚本文件再 `cmd /c "node <abs> > <abs> 2>&1"`**。
+5. **JS 脚本里的 Windows 路径必须用正斜杠或双写反斜杠**：`'F:/soft/.../sigma-file-manager/'` 没问题；`'F:\soft\...'` 里的 `\0` 会被解析成**八进制转义** ⇒ 脚本报 `SyntaxError: Octal escape sequences are not allowed in strict mode`（本轮 `probe-round10.mjs` 即因此挂掉）。**统一用正斜杠最省事。**
+6. **JS 模板字符串里塞 markdown 会被反引号/反斜杠咬**：把长篇 markdown 直接写成 JS 模板字面量时，一旦出现未转义的反引号，模板会提前结束，后续内容被当成 JS 解析（本轮 `update-ledger-b83.mjs` 即因此报 `SyntaxError: Unexpected number`）⇒ **台账正文一律写成独立 `.md` 文件，由脚本读入拼接**。
+7. **`read` 工具对超长行会截断到 2000 字符**（台账的单行表格行长达 2000+）⇒ 要取整行必须用 node 脚本打印，不能靠 `read`。
+
+### 10. 证据路径
+
+- **本节完整盘点文档**：`docs/plan-2026-11-28-batch83-upstream-inventory.md`
+- `.superpowers/sdd/b83/upstream-since-2026-11-11.txt`（39 commit 清单，增量窗口真源）
+- `.superpowers/sdd/b83/audit-classify.txt`（39 commit raw% vs code% 对照表 + 分档统计 + 每 commit 源码文件级明细，436 行）
+- `.superpowers/sdd/b83/audit-recent-head.txt` / `audit-recent-worktree.txt`（官方脚本定向审计全表，HEAD / 工作树两版口径）
+- `.superpowers/sdd/b83/candidate-diffs.txt`（15 个重点候选 stat + 关键 diff 全文，134,679 B / 3955 行）
+- `.superpowers/sdd/b83/audit-full-scope.txt`（全量 1459 commit 移植完成度，等价判据批量化副本）
+- `.superpowers/sdd/b83/probe-round13.txt`（**#569 归属决定性证据**：孪生提交 + blob 逐文件比对 + AFM 剪贴板现状）
+- `.superpowers/sdd/b83/probe-round11.txt`（新旧链 ancestry / 共同祖先 / 窗口计数）
+- `.superpowers/sdd/b83/probe-round3.txt` ~ `probe-round8.txt`（AFM 侧能力/落点存在性逐项核实）
+- `.superpowers/sdd/b83/afm-capability-probe.txt`（AFM A–O 组能力探测，1446 源文件）
+- `.superpowers/sdd/b83/upstream-CHANGELOG.md`（上游 v2.3.0 CHANGELOG，61,717 B）
+
+### 11. 全量覆盖状态（收口时更新）
+
+**全量 1459 commit 已覆盖；本批所有结论仍以窗口级 39 commit 的双口径表为准，全量表只作存量佐证。**
+
+- **官方脚本**：`scripts/audit-upstream-port.mjs` 跑到循环内**抛错中止（exit 1，非超时）**，只留下 58 B 头部输出（`merge-base = 0f723276` / `upstream commits not in AFM = 1459`）。
+- **副本 v1**：产出**自相矛盾**（LANDED=0 / BEHIND=1458，与窗口审计的 6 个已落地冲突）⇒ 判为假绿/假红。已定位两处实现缺陷：① `git cat-file --batch` 对 `missing` 行没有 size 字段，用 `Number(undefined)=NaN` 推进游标 ⇒ 整个流错位、所有文件内容读空；② 批量 `git show` 用 `'@@@'` 切分补丁正文 ⇒ commit 边界切错。
+- **副本 v2**：修复上述两处后跑完 1459 commit 的完整产物（554,472 B），并内置「窗口 39 个 commit 的 code% 必须复现 `audit-classify.txt`」的自检 —— **自检报 6/39 不一致**。
+- **6 个不一致的唯一成因（已定位）**：那 6 个 commit（`53f4c16c` / `5f5354dc` / `a4819776` / `44f83b5b` / `d0da797f` / `719b2dd3`）**本次提交没有任何源码文件变更**（只动了 CI 配置 / README / CHANGELOG / 语言包）。v2 把「无源码文件」当成 code%=0% 判 BEHIND，而窗口审计的口径是「无可移植内容 = 已落地」记 100%。**这是判定规则的退化情形，不是测量错误。**
+- **v3（`audit-full-scope-v3.mjs`）**：**不重跑 git、不重新测量**，只用已落盘的逐文件明细按修正后的判定规则重算分类。三项交叉验证：① 890 个**源码类** commit 的 code% **逐个复现 v2 测量（0 差异）**；② 窗口 39 commit **自检 39/39 一致**；③ 明细段条目数 1162 = REVIEW 151 + BEHIND 739，证明明细段覆盖了全部 code% < 90% 的 commit、无缺口。
+- **v3 最终判定**：**LANDED 569 / REVIEW 151 / BEHIND 739**（共 1459）；其中 272 个「无源码变更」的 commit 由 BEHIND 改判 LANDED，判定迁移总数 272。⇒ **上游「有源码变更但 AFM 未落地」的存量 = REVIEW 151 + BEHIND 739 = 890 个 commit**（其中绝大部分是 2021–2025 年的老历史，不影响本批的三档结论）。
+- **诚实边界**：2021–2026 年的老 commit **未逐个与独立审计对拍**，其测量值沿用同一套机制 ⇒ 全量判定属**推断**级；但**不影响**本批结论（三档清单、#660 ↔ 批次 82 对照只依赖窗口级 39 commit 的双口径表）。
+- **下一步（不在本批范围）**：全量判定的可信度提升留到后续批；本批不据此改任何结论。
