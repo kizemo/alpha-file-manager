@@ -127,6 +127,16 @@ pub fn decode_zip_entry_path_str(raw: &[u8], encoding: &str) -> Result<String, S
 #[tauri::command]
 pub fn check_archive(archive_path: String) -> Result<ArchiveCheckResult, String> {
     let path = PathBuf::from(normalize_path(&archive_path));
+
+    // FORK-MODIFICATION 2026-11-30（缺陷三）：非 zip 格式没有「条目名编码」这套问题，
+    // 也不在这里预探测密码 —— 密码只有真正解压时才用得上。直接给一个「什么都没发现」
+    // 的结果，别让前端在 rar / 7z 上白弹一次密码框。
+    if let Some(format) = super::formats::ArchiveFormat::from_path(&path) {
+        if format != super::formats::ArchiveFormat::Zip {
+            return super::formats::check_non_zip_archive(&path);
+        }
+    }
+
     let file =
         fs::File::open(&path).map_err(|error| format!("Failed to open archive: {}", error))?;
     let mut archive =

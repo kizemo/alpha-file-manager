@@ -174,9 +174,30 @@ pub struct DeleteOutcome {
     pub cancelled: bool,
 }
 
-/// 目录项是不是「目录但不跟随符号链接」。
+/// 这条元数据是不是**重解析点**（符号链接 / 目录联接 / 挂载点）。
+///
+/// `symlink_metadata` 把**目录联接**（junction）报告成「是目录」，而
+/// `file_type().is_symlink()` 对联接返回 false —— 旧实现因此分不出联接，
+/// 会跟着联接钻进目标目录（删联接＝删目标里的内容；联接指回祖先还会无限
+/// 递归）。Windows 上直接从文件属性取 `FILE_ATTRIBUTE_REPARSE_POINT` 才分得清。
+#[cfg(windows)]
+fn metadata_is_reparse_point(metadata: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+
+    /// `FILE_ATTRIBUTE_REPARSE_POINT`。
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+
+    metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+}
+
+#[cfg(not(windows))]
+fn metadata_is_reparse_point(metadata: &fs::Metadata) -> bool {
+    metadata.file_type().is_symlink()
+}
+
+/// 目录项是不是「真目录」：是目录，而且**不是**重解析点（不跟随符号链接 / 联接）。
 fn entry_is_real_directory(metadata: &fs::Metadata) -> bool {
-    metadata.file_type().is_dir() && !metadata.file_type().is_symlink()
+    metadata.file_type().is_dir() && !metadata_is_reparse_point(metadata)
 }
 
 /// 递归统计目录树。
@@ -192,7 +213,13 @@ fn scan_directory_recursive<F>(
         return;
     }
 
-    let read_entries = match fs::read_dir(path) {
+    // FORK-MODIFICATION 2026-11-30（缺陷二）：一次目录读就拿到「名字 + 属性 + 大小」。
+    //
+    // 旧实现用 `fs::read_dir` + 每个条目一次 `symlink_metadata`：86,473 个条目的树
+    // 要 86,473 次额外读（实测 28.85s，占整次删除的 41%）。`read_directory_entries`
+    // 用一次 FindFirstFileW/FindNextFileW 遍历就拿到全部属性与大小 —— 读次数从
+    // 86,473 降到该树的目录数（7,649）。
+    let entries = match crate::dir_enumerator::read_directory_entries(path) {
         Ok(value) => value,
         Err(error) => {
             if entry.error.is_none() {
@@ -202,42 +229,27 @@ fn scan_directory_recursive<F>(
         }
     };
 
-    for child in read_entries {
+    for child in entries {
         if cancel.load(Ordering::Relaxed) {
             return;
         }
 
-        let child = match child {
-            Ok(value) => value,
-            Err(error) => {
-                if entry.error.is_none() {
-                    entry.error = Some(error.to_string());
-                }
-                continue;
-            }
-        };
+        let child_path = path.join(&child.file_name);
 
-        let child_path = child.path();
-        let metadata = match fs::symlink_metadata(&child_path) {
-            Ok(value) => value,
-            Err(error) => {
-                if entry.error.is_none() {
-                    entry.error = Some(error.to_string());
-                }
-                continue;
-            }
-        };
-
-        if entry_is_real_directory(&metadata) {
+        if child.is_real_directory() {
             entry.directories += 1;
             scan_directory_recursive(&child_path, entry, cancel, reporter);
+            reporter.add_item(0, &child_path.to_string_lossy());
         }
         else {
-            entry.files += 1;
-            entry.bytes += metadata.len();
-        }
+            // 重解析点（符号链接 / 目录联接）不递归进去，也不占实际空间。
+            let size = if child.is_reparse_point { 0 } else { child.size };
 
-        reporter.add_item(metadata.len(), &child_path.to_string_lossy());
+            entry.files += 1;
+            entry.bytes += size;
+
+            reporter.add_item(size, &child_path.to_string_lossy());
+        }
     }
 }
 
@@ -452,10 +464,18 @@ impl ProgressThrottle {
 
     /// 到了该发的时候吗？
     fn should_emit(&self, deleted_items: u64) -> bool {
+        // FORK-MODIFICATION 2026-11-30（缺陷二配套）：删掉第一个条目后必须**立刻**
+        // 发一次进度。
+        //
+        // 旧实现只认「100 毫秒」和「500 个条目」两道闸门，于是删几百个小文件时
+        // 全程一条进度都不发：界面停在原地，用户看不到「正在删除」，
+        // 「取消」也没有可点的时机 —— 取消语义直接失效。
+        let first_item = self.last_items == 0 && deleted_items > 0;
+
         let item_gate = deleted_items.saturating_sub(self.last_items) >= PROGRESS_ITEM_INTERVAL;
         let time_gate = self.last_emit.elapsed() >= PROGRESS_INTERVAL;
 
-        item_gate || time_gate
+        first_item || item_gate || time_gate
     }
 
     fn mark_emitted(&mut self, deleted_items: u64) {
@@ -613,6 +633,30 @@ where
         }
     };
 
+    // 目录联接（junction）不是真目录：只删链接本身，绝不递归进目标目录。
+    //
+    // FORK-MODIFICATION 2026-11-30（缺陷二）：旧实现把联接当普通目录递归删除，
+    // 等于替用户删掉目标目录里的内容；联接指回祖先时还会无限递归。
+    if metadata.file_type().is_dir() && metadata_is_reparse_point(&metadata) {
+        match fs::remove_dir(path) {
+            Ok(()) => {
+                counters.deleted_items.fetch_add(1, Ordering::Relaxed);
+                report_progress(counters, throttle, on_progress);
+            }
+            Err(error) if is_already_gone(&error) => {
+                counters.deleted_items.fetch_add(1, Ordering::Relaxed);
+                report_progress(counters, throttle, on_progress);
+            }
+            Err(error) => {
+                let message = error.to_string();
+                counters.record_failure(message.clone());
+                return Err(message);
+            }
+        }
+
+        return Ok(());
+    }
+
     if entry_is_real_directory(&metadata) {
         delete_directory(path, counters, cancel, throttle, on_progress)?;
 
@@ -675,7 +719,12 @@ where
 {
     counters.set_current_path(&path.to_string_lossy());
 
-    let read_entries = match fs::read_dir(path) {
+    // FORK-MODIFICATION 2026-11-30（缺陷二）：一次目录读就拿到「名字 + 属性 + 大小」。
+    //
+    // 旧实现用 `fs::read_dir` + 每个条目一次 `symlink_metadata`，于是一个文件在
+    // 整条链路上被 stat 3 次（扫描 1 次 + 删除阶段分类 1 次 + 取大小 1 次）——
+    // 86,473 个条目的树就是 25.9 万次 stat，其中 17.3 万次纯冗余。
+    let entries = match crate::dir_enumerator::read_directory_entries(path) {
         Ok(value) => value,
         Err(error) => {
             let message = error.to_string();
@@ -684,47 +733,56 @@ where
         }
     };
 
-    let mut files: Vec<PathBuf> = Vec::new();
+    let mut files: Vec<(PathBuf, u64)> = Vec::new();
+    let mut link_directories: Vec<PathBuf> = Vec::new();
     let mut directories: Vec<PathBuf> = Vec::new();
 
-    for child in read_entries {
-        let child = match child {
-            Ok(value) => value,
-            Err(_) => continue,
-        };
+    for child in entries {
+        let child_path = path.join(&child.file_name);
 
-        let child_path = child.path();
-
-        let metadata = match fs::symlink_metadata(&child_path) {
-            Ok(value) => value,
-            Err(error) => {
-                counters.record_failure(error.to_string());
-                continue;
-            }
-        };
-
-        if entry_is_real_directory(&metadata) {
+        if child.is_real_directory() {
             directories.push(child_path);
         }
+        else if child.is_directory && child.is_reparse_point {
+            // 目录联接：只删链接本身，不递归进目标目录。
+            link_directories.push(child_path);
+        }
         else {
-            files.push(child_path);
+            // 大小直接用枚举时拿到的值，删除阶段不用再 stat 一次。
+            files.push((child_path, child.size));
         }
     }
 
     // 文件先删：它们之间没有依赖关系，删完目录才空。
-    for file in files {
+    //
+    // FORK-MODIFICATION 2026-11-30（缺陷二）：大小在枚举目录时就拿到了，
+    // 这里不再 stat 一次。
+    for (file, size) in files {
         if cancel.load(Ordering::Relaxed) {
             return Err("cancelled".to_string());
         }
-
-        let size = fs::symlink_metadata(&file)
-            .map(|metadata| metadata.len())
-            .unwrap_or(0);
 
         match fs::remove_file(&file) {
             Ok(()) => {
                 counters.deleted_items.fetch_add(1, Ordering::Relaxed);
                 counters.freed_bytes.fetch_add(size, Ordering::Relaxed);
+                report_progress(counters, throttle, on_progress);
+            }
+            Err(error) => {
+                counters.record_failure(error.to_string());
+            }
+        }
+    }
+
+    // 目录联接：删链接本身（`remove_dir`，不带 all），绝不碰目标目录里的内容。
+    for link in link_directories {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("cancelled".to_string());
+        }
+
+        match fs::remove_dir(&link) {
+            Ok(()) => {
+                counters.deleted_items.fetch_add(1, Ordering::Relaxed);
                 report_progress(counters, throttle, on_progress);
             }
             Err(error) => {
@@ -1039,6 +1097,81 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("应当能建临时目录");
         dir
+    }
+
+    /// FORK-MODIFICATION 2026-11-30（缺陷二）：目录联接（junction）**不是**真目录。
+    ///
+    /// 旧实现用 `symlink_metadata` 判断「是不是目录」，而它把联接报告成目录 ——
+    /// 删除会跟着联接钻进目标目录，把目标里的内容一起删掉；联接指回祖先还会无限递归。
+    /// 这里锁住「只删链接本身、不动目标内容」这条语义。
+    #[cfg(windows)]
+    fn create_junction(link: &Path, target: &Path) {
+        let output = std::process::Command::new("cmd")
+            .args([
+                "/c",
+                "mklink",
+                "/J",
+                &link.to_string_lossy(),
+                &target.to_string_lossy(),
+            ])
+            .output()
+            .expect("应当能调用 mklink");
+
+        assert!(
+            output.status.success(),
+            "mklink /J 失败: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn scan_and_delete_never_follow_a_directory_junction() {
+        let root = temp_dir("junction");
+        let target = root.join("target");
+        let container = root.join("container");
+
+        fs::create_dir_all(&target).unwrap();
+        fs::create_dir_all(&container).unwrap();
+        make_file(&target.join("keep.txt"), 11);
+
+        let junction = container.join("link");
+        create_junction(&junction, &target);
+
+        // 扫描：联接算**一个**条目，但不钻进目标目录。
+        let outcome = scan_paths(&[container.to_string_lossy().into_owned()], &AtomicBool::new(false));
+
+        assert_eq!(
+            outcome.total_files(),
+            1,
+            "联接本身算一个条目，不该算成目标里的文件"
+        );
+        assert_eq!(
+            outcome.total_directories(),
+            1,
+            "只有 container 自己算目录；联接不是真目录，扫描不该把它当成目录"
+        );
+
+        // 删除：只删链接本身，目标目录里的内容必须原封不动。
+        let deleted = delete_paths_permanently(
+            &[container.to_string_lossy().into_owned()],
+            &AtomicBool::new(false),
+            None,
+            &|_| {},
+        );
+
+        assert_eq!(deleted.failed_count, 0, "删除不该有失败项");
+        assert!(
+            fs::symlink_metadata(&junction).is_err(),
+            "联接本身应当被删掉"
+        );
+        assert!(
+            target.join("keep.txt").exists(),
+            "目标目录里的文件不该被连带删除"
+        );
+        assert!(target.exists(), "目标目录本身不该被连带删除");
+
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -1438,15 +1571,18 @@ mod tests {
     }
 
     #[test]
-    fn throttle_gates_on_time_or_item_count() {
+    fn throttle_emits_first_item_immediately_then_gates_on_time_or_item_count() {
         let mut throttle = ProgressThrottle::new(None);
 
-        // 刚创建时不该立刻发。
+        // 还没删掉任何东西时不发。
         assert!(!throttle.should_emit(0));
-        // 条目闸门到点就该发。
-        assert!(throttle.should_emit(PROGRESS_ITEM_INTERVAL));
+        // 删掉第一个条目后立刻发一次：界面马上有反应，取消才有可点的时机。
+        assert!(throttle.should_emit(1));
 
-        throttle.mark_emitted(PROGRESS_ITEM_INTERVAL);
-        assert!(!throttle.should_emit(PROGRESS_ITEM_INTERVAL));
+        throttle.mark_emitted(1);
+        assert!(!throttle.should_emit(1));
+
+        // 条目闸门到点就该发。
+        assert!(throttle.should_emit(1 + PROGRESS_ITEM_INTERVAL));
     }
 }

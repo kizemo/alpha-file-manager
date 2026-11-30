@@ -69,6 +69,37 @@ tar = "0.4"
 xz2 = "0.1"
 flate2 = "1.1"
 sha2 = "0.11"
+
+# 非 zip 压缩格式的解压支持（缺陷三：rar 等格式右键没有「解压到」子菜单）。
+#
+# bzip2：0.6.1 已经在锁文件里（zip 8.6 的可选特性带进来的），直接提升为直接依赖，
+# 用来解 .tar.bz2 / .bz2。Cargo.lock 里已有条目 ⇒ 不新增编译单元。
+bzip2 = "0.6"
+
+# 7z 解压。**必须精确锁定 0.20.2**：
+# 0.21.0 起声明 MSRV 1.93，而本 crate 的 rust-version 是 1.90.0 —— 抬版本会直接
+# 把整个项目挡在门外，而 Cargo 只会给一个含糊的编译错误。
+# 0.20.2 声明 MSRV 1.85，留有余量。
+sevenz-rust2 = "=0.20.2"
+
+# RAR 解压。选它而不是 `unrar` crate 的理由：
+# - `unrar` 0.5.8 会把 UnRAR 的 C++ 源码拖进来编译（本项目要带 MSVC C++ 工具链，
+#   构建失败风险高），而且绑定的是受限许可的 UnRAR 源码。
+# - `unrar-rs` 是 UnRAR 参考实现的**纯 Rust 移植**（RARLAB 参考实现 + 额外优化），
+#   支持 RAR5 与 RAR4（含 1.5/2.0/2.9 旧格式）、SFX、Store/LZ/PPMd、
+#   分卷与加密头。
+# - `default-features = false` + `crypto-rust`：默认的 crypto-aws-lc 要编
+#   aws-lc-sys（C 工具链 + cmake/nasm）。crypto-rust 用纯 Rust 的 aes/cbc/sha2/hmac
+#   做同样的事，结果一致只是慢一点；本项目本来就只需要解密，别把 C 依赖引进来。
+#
+# **必须钉 0.3.1**：0.4.x 及以上依赖 `reedsolomon-rs >=0.3`，而 reedsolomon-rs
+# 0.3+ 全系列声明 MSRV 1.97.1（edition 2024 + `unsafe_op_in_unsafe_fn` 硬错误），
+# 本 crate 的 rust-version 是 1.90.0 —— 直接被挡在门外。0.3.1 依赖
+# `reedsolomon-rs ^0.2.3`（无 rust-version 声明），已实测在 rustc 1.90.0 上
+# 编译通过（探针见 `.superpowers/sdd/` 的 MSRV 探针记录）。
+# 许可：UnRAR 许可要求「处理 RAR 档案」的用途保留那段声明文字 —— 见
+# `src/archive/formats.rs` 顶部的注释。
+unrar-rs = { version = "=0.3.1", default-features = false, features = ["crypto-rust"] }
 tauri-plugin-clipboard-manager = "=2.3.2"
 tauri-plugin-autostart = "~2.4"
 axum = { version = "0.8", features = ["multipart"] }

@@ -5,6 +5,7 @@
 pub mod compress;
 pub mod encoding;
 pub mod extract;
+pub mod formats;
 pub mod jobs;
 
 pub use extract::{

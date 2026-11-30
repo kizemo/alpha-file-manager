@@ -34,6 +34,83 @@ pub fn normalize_path(path: &str) -> String {
     path.to_string()
 }
 
+/// 路径的种类：文件还是目录。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PathKind {
+    File,
+    Directory,
+}
+
+/// 取路径的种类；取不到（不存在 / 没权限）返回 `None`。
+///
+/// Windows 上顺带支持**超过 260 字符的长路径**：Rust 的 `fs::metadata` 把路径原样
+/// 交给 `GetFileAttributesExW`，没有 `\\?\` 前缀的路径一旦超过 MAX_PATH（260）
+/// 就**必然失败**。于是「目标落在长目录里」的快捷方式会被误判成「目标已失效」，
+/// 「打开所在目录」回落到快捷方式自己所在的目录 —— 正是 2026-11-30 用户报的现象。
+pub fn path_kind_with_long_path_support(path: &Path) -> Option<PathKind> {
+    #[cfg(windows)]
+    {
+        if let Some(kind) = path_kind(path) {
+            return Some(kind);
+        }
+
+        let extended = extended_length_path(path)?;
+
+        return path_kind(Path::new(&extended));
+    }
+
+    #[cfg(not(windows))]
+    {
+        path_kind(path)
+    }
+}
+
+fn path_kind(path: &Path) -> Option<PathKind> {
+    let metadata = fs::metadata(path).ok()?;
+
+    if metadata.is_dir() {
+        Some(PathKind::Directory)
+    } else {
+        Some(PathKind::File)
+    }
+}
+
+/// 路径存在吗？（长路径友好版，见 [`path_kind_with_long_path_support`]。）
+pub fn path_exists_with_long_path_support(path: &Path) -> bool {
+    path_kind_with_long_path_support(path).is_some()
+}
+
+/// 把路径转成 `\\?\` 扩展长度形式（Windows 专有）。
+///
+/// - `C:\a\b` ⇒ `\\?\C:\a\b`
+/// - `\\server\share\a` ⇒ `\\?\UNC\server\share\a`
+/// - 已经以 `\\?\` 开头 ⇒ 原样返回
+/// - 驱动器相对路径（`\a\b`）与相对路径 ⇒ `None`（没有绝对路径就没法加前缀）
+///
+/// ⚠️ 扩展长度路径里**不允许正斜杠**，所以这里先把 `/` 换成 `\` ——
+/// 前端交来的路径是 `utils::normalize_path` 处理过的，全是正斜杠。
+#[cfg(windows)]
+pub(crate) fn extended_length_path(path: &Path) -> Option<String> {
+    let text = path.to_string_lossy().replace('/', "\\");
+
+    if text.starts_with("\\\\?\\") {
+        return Some(text);
+    }
+
+    if let Some(rest) = text.strip_prefix("\\\\") {
+        return Some(format!("\\\\?\\UNC\\{rest}"));
+    }
+
+    let bytes = text.as_bytes();
+
+    // 必须形如 `C:\...`：驱动器相对路径（`C:foo`）加不了前缀。
+    if bytes.len() < 3 || bytes[1] != b':' || bytes[2] != b'\\' {
+        return None;
+    }
+
+    Some(format!("\\\\?\\{text}"))
+}
+
 pub fn path_is_descendant_of(child: &str, ancestor: &str) -> bool {
     if child == ancestor {
         return false;

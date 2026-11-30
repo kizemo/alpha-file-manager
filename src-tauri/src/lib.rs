@@ -20,6 +20,7 @@ mod default_file_manager;
 mod delete_job;
 mod delete_tree;
 mod device_events;
+mod dir_enumerator;
 mod dir_reader;
 mod dir_size;
 mod dir_watcher;
