@@ -234,6 +234,18 @@ function scannedShareLabel(entry: NetworkShareEntry) {
   return entry.share ? `\\\\${entry.host}\\${entry.share}` : `\\\\${entry.host}`;
 }
 
+// FORK-MODIFICATION 2026-11-30：IP 下面显示计算机名；有共享时是「计算机名\目录」。
+// 取不到计算机名时返回空串 —— 那一行就不渲染（不再退化成「仅主机」）。
+function scannedShareNameLabel(entry: NetworkShareEntry) {
+  const hostName = entry.host_name?.trim();
+
+  if (!hostName) {
+    return '';
+  }
+
+  return entry.share ? `${hostName}\\${entry.share}` : hostName;
+}
+
 async function handleConnectNetwork() {
   isConnecting.value = true;
   connectionError.value = null;
@@ -463,14 +475,22 @@ function handleOpenChange(isOpen: boolean) {
                   </div>
 
                   <div class="mount-dialog__device-details">
-                    {{ entry.remark || entry.host }}
+                    {{ entry.host }}
+                  </div>
+
+                  <!-- FORK-MODIFICATION 2026-11-30：IP 下面显示计算机名（有共享则「计算机名\目录」）。 -->
+                  <div
+                    v-if="scannedShareNameLabel(entry)"
+                    class="mount-dialog__device-details"
+                  >
+                    {{ scannedShareNameLabel(entry) }}
                   </div>
 
                   <div
-                    v-if="!entry.share"
+                    v-if="entry.remark"
                     class="mount-dialog__device-details"
                   >
-                    {{ t('networkScanHostOnly') }}
+                    {{ entry.remark }}
                   </div>
                 </div>
               </button>

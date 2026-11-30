@@ -42,8 +42,11 @@ export type MountableDevice = {
 
 // FORK-MODIFICATION 2026-11-30：局域网共享扫描结果（后端 network_scan.rs）。
 // share 为 null 表示「仅主机」：445 存活但共享不可枚举，需手填共享名。
+// host_name 是该主机的计算机名（NetBIOS 名 / DNS 反查结果）；解析不到时为 null，
+// 前端此时不渲染名称行（不再显示「仅主机」）。
 export type NetworkShareEntry = {
   host: string;
   share: string | null;
   remark: string | null;
+  host_name: string | null;
 };
