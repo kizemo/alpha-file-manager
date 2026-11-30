@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.24.3] - November 2026
+
+**Summary:** Three defects reported by users are fixed: a shortcut now opens the folder of its target instead of the folder it sits in, deleting a directory that holds many files is now faster than Windows Explorer itself, and archives that are not zip files finally get the same "extract to" submenu as zip. Nothing has to be rebuilt and nothing has to be reconfigured.
+
+### What changed
+
+**Fixed** **"Open containing folder" on a shortcut now goes to the target** - Right-clicking a Windows shortcut used to open the folder the shortcut file itself sits in. The target is now read from the shortcut and the app goes there, the way Windows Explorer does: when the target is a file, the folder that holds it is opened and the file is selected; when the target is a folder, that folder is opened. A shortcut whose target cannot be found still falls back to the old behaviour instead of failing.
+
+**Fixed** **Deleting a directory full of files is now faster than Explorer** - The app used to walk the whole tree twice before it deleted anything, and it asked the file system about every single file several times over. The tree is now enumerated in one pass, and a folder that is a link is no longer followed into. On a tree of 5201 entries the whole job takes about 3.0 s through the recycle bin and about 0.9 s when deleting for good, against about 4.3 s and about 5.3 s for the same two operations in Windows Explorer.
+
+**Added** **Archives that are not zip files can be extracted to a folder of your choice** - The "extract to" submenu used to be reserved for zip. It is now offered for tar, tar.gz, tar.bz2, tar.xz, gz, bz2, xz, 7z and rar as well, and the extraction really runs: "extract to current folder", "extract to <folder name>" and "extract to..." all work. A password protected archive still asks for the password, as before.
+
+**Changed** **This release also carries a batch of internal improvements and ported upstream work** - Among them a rewritten directory size calculation, progress reporting for archive extraction, a fuller delete job log and pagination for the global search result list. None of them changes the way the app is used.
+
 ## [3.24.2] - November 2026
 
 **Summary:** A recursive search that cannot run inside a netdisk folder now says so even when the status bar of the file browser is turned off - which is exactly where that message lives. Nothing else changes, and no index has to be rebuilt.
