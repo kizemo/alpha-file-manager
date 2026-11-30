@@ -22,7 +22,11 @@ export default defineConfigWithVueTs(
   // `scripts/archive-focus-sync/**` 是 2026-11-10 换根时从外层仓归档进来的
   // focus-sync 时代一次性探针（`scan-sandbox.cjs` 等），不再维护、也不属于产品代码。
   // 不忽略它会让门禁基线凭空多出 2 个错误（`no-require-imports`、`max-statements-per-line`）。
-  globalIgnores(['**/dist/**', '**/dist-ssr/**', '**/coverage/**', '**/e2e-webdriver/**', 'src-tauri/**', '_acceptance/**', '.superpowers/**', 'graphify-out/**', 'extensions/**/src/generated-*.js', 'scripts/archive-focus-sync/**']),
+  // `fixtures-archive/**` 是 4.0.1 收尾时归档的一次性夹具区（`.gitignore` 里的
+  // `/fixtures-archive/`，约 9.5 万个文件），只在工作副本里存在 —— 少了这条规则，
+  // 归档里的夹具源码会把门禁灌成 208 个错误（与 `_acceptance/**`、`.superpowers/**`
+  // 是同一件事）。门禁必须量的是仓库里真正存在的那部分。
+  globalIgnores(['**/dist/**', '**/dist-ssr/**', '**/coverage/**', '**/e2e-webdriver/**', 'src-tauri/**', '_acceptance/**', '.superpowers/**', 'graphify-out/**', 'fixtures-archive/**', 'extensions/**/src/generated-*.js', 'scripts/archive-focus-sync/**']),
   pluginVue.configs['flat/strongly-recommended'],
   vueTsConfigs.recommended,
   pluginStylistic.configs.customize({
