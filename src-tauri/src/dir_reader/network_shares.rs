@@ -300,6 +300,20 @@ fn normalize_unc_path(path: &str) -> String {
     path.trim_end_matches('\\').to_lowercase()
 }
 
+/// `WNetGetConnectionW` 的本地盘符参数：**必须 NUL 结尾**。
+///
+/// `encode_utf16().collect()` 只给出 `Z:` 两个字符，不补 NUL 的话 API 会越过
+/// 缓冲区一直读到碰巧为 0 的内存 —— 读到什么取决于相邻堆内容，同一份代码
+/// 时灵时不灵。实测 2026-11-30：`net use` 明明挂载成功（Z: 状态 OK），
+/// 查盘符却报「挂载成功，但在已映射的驱动器里找不到」；用正确 NUL 结尾的
+/// 参数调同一个 API 立刻返回正确 UNC。抽成纯函数是为了能单测钉住这个坑。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn wnet_local_name(drive_letter: char) -> Vec<u16> {
+    let mut name: Vec<u16> = format!("{drive_letter}:").encode_utf16().collect();
+    name.push(0);
+    name
+}
+
 /// 从「盘符 → 远程路径」表里找出指向 `wanted_unc` 的盘符。
 ///
 /// 抽成纯函数是为了能单测 —— 真的 `WNetGetConnectionW` 调用依赖机器状态，测不了。
@@ -341,12 +355,12 @@ mod wnet {
     ///
     /// 不是网络驱动器、没连接、盘符不存在时返回 `None`。
     pub fn connection_for(drive_letter: char) -> Option<String> {
-        let local_name: Vec<u16> = format!("{drive_letter}:").encode_utf16().collect();
+        let local_name = super::wnet_local_name(drive_letter);
         let mut buffer = vec![0u16; 1024];
         let mut length = buffer.len() as u32;
 
-        // SAFETY: local_name 是 NUL 结尾的 UTF-16；buffer 至少 1024 个 u16，
-        // length 传的是 buffer 的容量，WNet 不会写出界。
+        // SAFETY: local_name 是 NUL 结尾的 UTF-16（见 wnet_local_name）；
+        // buffer 至少 1024 个 u16，length 传的是 buffer 的容量，WNet 不会写出界。
         let result = unsafe {
             WNetGetConnectionW(local_name.as_ptr(), buffer.as_mut_ptr(), &mut length)
         };
@@ -382,7 +396,7 @@ fn find_mapped_drive_letter(unc_path: &str) -> Option<String> {
 mod drive_letter_tests {
     use super::{
         find_letter_for_unc, net_use_drive_spec, normalize_drive_letter, normalize_unc_path,
-        pick_first_clean,
+        pick_first_clean, wnet_local_name,
     };
 
     /// `WNetGetConnectionW` 在本机的真实返回（实测 2026-10-21）。
@@ -486,6 +500,14 @@ mod drive_letter_tests {
         let ascii = "The command completed successfully.".to_string();
         assert_eq!(pick_first_clean(&[ascii.clone()]), ascii);
         assert!(!ascii.contains('\u{FFFD}'));
+    }
+
+    /// WNetGetConnectionW 的盘符参数必须 NUL 结尾 —— 少了那个 0，API 越界读
+    /// 相邻堆内存，挂载成功却查不到盘符（2026-11-30 真机实测）。
+    #[test]
+    fn the_wnet_local_name_is_nul_terminated() {
+        assert_eq!(wnet_local_name('Z'), vec![u16::from(b'Z'), u16::from(b':'), 0]);
+        assert_eq!(wnet_local_name('A'), vec![u16::from(b'A'), u16::from(b':'), 0]);
     }
 }
 
