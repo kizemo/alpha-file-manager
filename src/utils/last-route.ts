@@ -52,7 +52,10 @@ export function getLastRouteFromLocation(route: RouteLocationNormalized): LastRo
 }
 
 export function getStartupRouteLocation(lastRoute: LastRoute | undefined): StartupRouteLocation | null {
-  if (!isRestorableRouteName(lastRoute?.name) || lastRoute.name === 'home') {
+  // FORK-MODIFICATION 2026-12-03：不再把 'home' 特判为 null。
+  // 以前 home 就是根路径，"留在初始路由" 等价于去主页；现在根路径重定向到
+  // 导航器，若仍返回 null，「上次页面=主页」的用户会被落到导航器。
+  if (!isRestorableRouteName(lastRoute?.name)) {
     return null;
   }
 
@@ -82,7 +85,9 @@ export function resolveStartupRouteLocation(
     case 'last':
       return getStartupRouteLocation(lastRoute);
     case 'home':
-      return null;
+      // FORK-MODIFICATION 2026-12-03：主页挪到 /home 后必须显式跳转，
+      // 返回 null 会被根路径重定向落到导航器。
+      return { name: 'home' };
     case 'dashboard':
       return { name: 'dashboard' };
     case 'navigator':
@@ -112,7 +117,7 @@ export async function persistLastRoute(route: RouteLocationNormalized) {
 
   const userSettingsStore = useUserSettingsStore();
   const currentRoute = userSettingsStore.userSettings.lastRoute ?? {
-    name: 'home',
+    name: 'navigator',
     fullPageId: '',
   };
 

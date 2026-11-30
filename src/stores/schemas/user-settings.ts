@@ -24,7 +24,8 @@ export const USER_SETTINGS_SCHEMA_VERSION_KEY = '__schemaVersion';
 // （上游那份是 26→27，我们 fork 的 schema 已经走到 32，版本号不能倒退也不能复用）。
 // FORK-MODIFICATION 2026-11-29：移植上游 #577/#652 时由 33 提到 34
 // （信息面板可见性默认值 + 自动预览开关与阈值）。
-export const USER_SETTINGS_SCHEMA_VERSION = 34;
+// FORK-MODIFICATION 2026-12-03：由 34 提到 35（主页退出导航，启动页 home → navigator）。
+export const USER_SETTINGS_SCHEMA_VERSION = 35;
 
 /**
  * 搜索深度默认值，同时也是 `global-search` 索引与目录内递归搜索共用的层数上限。
@@ -573,6 +574,19 @@ async function migrateUserSettingsStep(storage: StorageAdapter, fromVersion: num
     await setDefaultBooleanIfMissing(storage, 'navigator.infoPanel.autoPreviewFileTypes.pdf', true);
     await setDefaultBooleanIfMissing(storage, 'navigator.infoPanel.autoPreviewFileTypes.text', true);
     await setDefaultNumberIfMissing(storage, 'navigator.infoPanel.autoPreviewMaxSizeMb', DEFAULT_AUTO_PREVIEW_MAX_SIZE_MB);
+  }
+
+  // FORK-MODIFICATION 2026-12-03: 主页退出左侧导航，默认启动页改为导航器。
+  // 存量装机里写着 startupPage='home'（旧默认值），只改 DEFAULT_USER_SETTINGS
+  // 对他们无效 —— 与 31→32 的 scanDepth 是同一条教训，必须走迁移。
+  // 判定口径「当前值恰好等于旧默认 home」才改写；其他值一律不动。
+  // 主页页面仍可达、启动页选项里也仍可选，用户升级后主动选回 home 不会再被冲。
+  if (fromVersion === 34 && toVersion === 35) {
+    const existingStartupPage = await storage.get<unknown>('startupPage');
+
+    if (existingStartupPage === 'home') {
+      await storage.set('startupPage', 'navigator');
+    }
   }
 
   if (fromVersion === 6 && toVersion === 7) {

@@ -520,4 +520,45 @@ describe('migrateUserSettingsStorage', () => {
     expect(storage.values.get('navigator.infoPanel.autoPreviewMaxSizeMb')).toBe(100);
     expect(storage.values.get('navigator.infoPanel.autoPreviewFileTypes.image')).toBe(true);
   });
+
+  // FORK-MODIFICATION 2026-12-03: 侧边栏去掉「主页」入口、默认落地导航器。
+  // 跟 scanDepth 31→32 同款教训——只改默认值对已装机用户无效，必须做 schema 迁移。
+  // 口径：仅当存储值恰为旧默认 'home' 时改写为 'navigator'；用户自选值不动。
+  it('rewrites the startup page from the old home default to navigator when migrating from schema version 34', async () => {
+    const storage = createStorageAdapter({
+      [USER_SETTINGS_SCHEMA_VERSION_KEY]: 34,
+      startupPage: 'home',
+    });
+
+    await migrateUserSettingsStorage(storage);
+
+    expect(storage.values.get('startupPage')).toBe('navigator');
+    expect(storage.values.get(USER_SETTINGS_SCHEMA_VERSION_KEY)).toBe(USER_SETTINGS_SCHEMA_VERSION);
+    expect(storage.save).toHaveBeenCalledOnce();
+  });
+
+  it('preserves a user-chosen startup page when migrating from schema version 34', async () => {
+    // 用户自己选过 dashboard / last：升级不冲掉。home 已降为隐藏路由但仍可达，
+    // startupPage='last' 的语义不受影响，lastRoute 不做迁移。
+    const storage = createStorageAdapter({
+      [USER_SETTINGS_SCHEMA_VERSION_KEY]: 34,
+      startupPage: 'dashboard',
+    });
+
+    await migrateUserSettingsStorage(storage);
+
+    expect(storage.values.get('startupPage')).toBe('dashboard');
+  });
+
+  it('leaves the startup page key untouched when it is absent while migrating from schema version 34', async () => {
+    // 缺键不动：运行时回落到默认值对象（已是 navigator），迁移不做多余写入。
+    const storage = createStorageAdapter({
+      [USER_SETTINGS_SCHEMA_VERSION_KEY]: 34,
+    });
+
+    await migrateUserSettingsStorage(storage);
+
+    expect(storage.values.has('startupPage')).toBe(false);
+    expect(storage.values.get(USER_SETTINGS_SCHEMA_VERSION_KEY)).toBe(USER_SETTINGS_SCHEMA_VERSION);
+  });
 });

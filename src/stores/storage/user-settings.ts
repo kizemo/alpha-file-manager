@@ -300,10 +300,11 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
     tooltipDelayMs: 0,
     launchAtStartup: false,
     launchAtStartupHidden: false,
-    startupPage: 'home',
+    // FORK-MODIFICATION 2026-12-03：主页退出导航，默认启动页改为导航器。
+    startupPage: 'navigator',
     customStartupPath: '',
     lastRoute: {
-      name: 'home',
+      name: 'navigator',
       fullPageId: '',
     },
     performance: {

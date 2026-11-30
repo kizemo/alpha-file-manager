@@ -412,9 +412,9 @@ describe('useInit startup restoration', () => {
     userSettingsSetMock.mockReset().mockResolvedValue(undefined);
     userSettingsMock.launchAtStartup = false;
     userSettingsMock.launchAtStartupHidden = false;
-    userSettingsMock.startupPage = 'home';
+    userSettingsMock.startupPage = 'navigator';
     userSettingsMock.lastRoute = {
-      name: 'home',
+      name: 'navigator',
       fullPageId: '',
     };
     vi.spyOn(performance, 'getEntriesByType').mockReturnValue([
@@ -747,7 +747,11 @@ describe('useInit startup restoration', () => {
     expect(callOrder).toContain('globalSearch');
   });
 
-  it('does not change the route when the startup page is Home', async () => {
+  it('navigates to the home page at /home when the startup page is Home', async () => {
+    // FORK-MODIFICATION 2026-12-03：主页退出导航后，startupPage='home'
+    // 必须显式 push { name: 'home' }；返回 null 会被 '/' → navigator 重定向顶掉。
+    userSettingsMock.startupPage = 'home';
+
     invokeMock.mockImplementation(async (command: string) => {
       if (command === 'get_launch_context') {
         return createLaunchContext({});
@@ -761,7 +765,27 @@ describe('useInit startup restoration', () => {
 
     await completeInit(init);
 
-    expect(routerPushMock).not.toHaveBeenCalled();
+    expect(routerPushMock).toHaveBeenCalledWith({ name: 'home' });
+  });
+
+  it('falls back to the navigator page when startup page is not configured', async () => {
+    // FORK-MODIFICATION 2026-12-03：未配置启动页（老配置缺键）时默认打开导航器。
+    delete (userSettingsMock as Record<string, unknown>).startupPage;
+
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'get_launch_context') {
+        return createLaunchContext({});
+      }
+
+      return null;
+    });
+
+    const { useInit } = await import('@/composables/use-init');
+    const { init } = useInit();
+
+    await completeInit(init);
+
+    expect(routerPushMock).toHaveBeenCalledWith({ name: 'navigator' });
   });
 
   it('opens the configured startup page before the first window show', async () => {

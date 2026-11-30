@@ -335,7 +335,8 @@ export function useInit() {
       return;
     }
 
-    const startupPage = userSettingsStore.userSettings.startupPage ?? 'home';
+    // FORK-MODIFICATION 2026-12-03：缺省启动页由主页改为导航器（主页已退出导航）。
+    const startupPage = userSettingsStore.userSettings.startupPage ?? 'navigator';
 
     if (startupPage === 'customPath') {
       const customPath = userSettingsStore.userSettings.customStartupPath?.trim();
@@ -344,7 +345,7 @@ export function useInit() {
         openNavigatorPath(router, customPath);
         return;
       }
-      // No custom path configured: fall through to default home behavior
+      // No custom path configured: fall through to default navigator behavior
     }
 
     const startupRoute = resolveStartupRouteLocation(
