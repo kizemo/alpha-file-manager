@@ -21,6 +21,7 @@ import { FILE_BROWSER_CONTEXT_KEY } from './composables/use-file-browser-context
 import { useArchiveJobsStore } from '@/stores/runtime/archive-jobs';
 import { translateArchiveErrorMessage } from '@/utils/translate-archive-error-message';
 import normalizePath, { getParentPath } from '@/utils/normalize-path';
+import { isExtractableArchiveExtension, archiveDisplayStem } from '@/utils/archive-formats';
 
 const props = defineProps<{
   selectedEntries: DirEntry[];
@@ -75,7 +76,7 @@ const extractHereDestination = computed(() => {
   return parentDirectoryOfEntry(firstEntry);
 });
 
-const zipArchiveEntry = computed(() => {
+const extractableArchiveEntry = computed(() => {
   if (props.selectedEntries.length !== 1) {
     return null;
   }
@@ -88,14 +89,16 @@ const zipArchiveEntry = computed(() => {
 
   const extension = (entry.ext ?? '').toLowerCase();
 
-  if (extension !== 'zip') {
+  // FORK-MODIFICATION 2026-11-30（缺陷三）：以前这里只认 `.zip`，
+  // `.rar` / `.7z` / `.tar.gz` 之类的压缩文件右键时没有「解压到」子菜单。
+  if (!isExtractableArchiveExtension(extension)) {
     return null;
   }
 
   return entry;
 });
 
-const showExtractSubmenu = computed(() => zipArchiveEntry.value !== null);
+const showExtractSubmenu = computed(() => extractableArchiveEntry.value !== null);
 
 const showCompressSubmenu = computed(() => {
   if (props.selectedEntries.length === 0) {
@@ -105,7 +108,7 @@ const showCompressSubmenu = computed(() => {
   if (props.selectedEntries.length === 1) {
     const only = props.selectedEntries[0];
 
-    if (!only.is_dir && (only.ext ?? '').toLowerCase() === 'zip') {
+    if (!only.is_dir && isExtractableArchiveExtension((only.ext ?? '').toLowerCase())) {
       return false;
     }
   }
@@ -114,19 +117,13 @@ const showCompressSubmenu = computed(() => {
 });
 
 const archiveStemForExtractLabel = computed(() => {
-  const entry = zipArchiveEntry.value;
+  const entry = extractableArchiveEntry.value;
 
   if (!entry) {
     return '';
   }
 
-  const name = entry.name;
-
-  if (name.toLowerCase().endsWith('.zip')) {
-    return name.slice(0, -4);
-  }
-
-  return name;
+  return archiveDisplayStem(entry.name);
 });
 
 const quickCompressZipFileName = computed(() => {
@@ -234,7 +231,7 @@ async function resolveArchiveOptions(archivePath: string): Promise<{
 }
 
 async function handleExtractHere() {
-  const archiveEntry = zipArchiveEntry.value;
+  const archiveEntry = extractableArchiveEntry.value;
   const destination = extractHereDestination.value;
 
   if (!archiveEntry || !destination) {
@@ -261,7 +258,7 @@ async function handleExtractHere() {
 }
 
 async function handleExtractToNamedFolder() {
-  const archiveEntry = zipArchiveEntry.value;
+  const archiveEntry = extractableArchiveEntry.value;
 
   if (!archiveEntry) {
     return;
@@ -288,7 +285,7 @@ async function handleExtractToNamedFolder() {
 }
 
 async function handleExtractToPicker() {
-  const archiveEntry = zipArchiveEntry.value;
+  const archiveEntry = extractableArchiveEntry.value;
 
   if (!archiveEntry) {
     return;

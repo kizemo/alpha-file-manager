@@ -99,6 +99,9 @@ pub async fn resolve_reveal_entry_target(
             timeout_ms.unwrap_or(super::reveal::DEFAULT_REVEAL_TARGET_TIMEOUT_MS),
         );
 
+        let started = std::time::Instant::now();
+        let logged_path = path.clone();
+
         let resolved = super::blocking_timeout::with_blocking_timeout(timeout_ms, move || {
             let location = super::reveal::resolve_reveal_entry_location(std::path::Path::new(&path));
 
@@ -113,9 +116,30 @@ pub async fn resolve_reveal_entry_target(
         })
         .await;
 
+        // FORK-MODIFICATION (2026-11-30)：这条命令以前**一条日志都不打** ——
+        // 快捷方式定位失败时，日志里连一个 `[reveal]` 都搜不到，
+        // 现场完全看不出到底走了哪条分支（解析失败？目标没了？超时？）。
+        // 现在把落点、是不是从快捷方式解析出来的、耗时都记下来。
         return match resolved {
-            Ok(payload) => Ok(payload),
-            Err(error) => Err(format!("Failed to resolve reveal entry target: {error:?}")),
+            Ok(payload) => {
+                log::info!(
+                    "[reveal] resolve_reveal_entry_target: path={logged_path} directory={} focus={} from_shortcut={} elapsed={:?}",
+                    payload.directory_path,
+                    payload.focus_path,
+                    payload.resolved_from_shortcut,
+                    started.elapsed()
+                );
+
+                Ok(payload)
+            }
+            Err(error) => {
+                log::error!(
+                    "[reveal] resolve_reveal_entry_target failed: path={logged_path} error={error:?} elapsed={:?}",
+                    started.elapsed()
+                );
+
+                Err(format!("Failed to resolve reveal entry target: {error:?}"))
+            }
         };
     }
 

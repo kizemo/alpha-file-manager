@@ -770,26 +770,58 @@ pub(super) fn resolve_windows_shortcut_target(path: &Path) -> Option<String> {
                 Some(String::from_utf16_lossy(&buffer[..length]))
             };
 
-            // FORK-MODIFICATION (2026-11-07)：原来这里用的是 SLGP_RAWPATH ——
-            // 它返回**未展开**的原始路径。第三方安装器写出来的快捷方式经常把目标
-            // 存成 `%ProgramFiles%\BaiduNetdisk\BaiduNetdisk.exe` 这种形式，
-            // 于是解析出来的是带 `%VAR%` 的字面量，exists() 判定必然失败
-            // ⇒ 快捷方式被误判成「解析不出目标」
-            // ⇒「打开文件所在目录」永远回落到「.lnk 自己所在的目录」
-            // （用户 2026-11-07 实测：点了没有跳转）。
-            //
-            // 现在按「展开 → 手工展开 %VAR%」两级取，
-            // 取到第一个**确实存在**的路径就返回。
-            let expanded = read_path(0);
+            // 相对路径的目标要靠「快捷方式自己记录的工作目录」补全。
+            let read_working_directory = || -> Option<String> {
+                let mut buffer = vec![0u16; 32_768];
 
-            if let Some(candidate) = expanded.clone() {
-                if Path::new(&candidate).exists() {
-                    return Some(candidate);
+                let _ = shell_link.GetWorkingDirectory(&mut buffer);
+
+                let length = buffer.iter().position(|character| *character == 0)?;
+
+                if length == 0 {
+                    return None;
                 }
+
+                Some(String::from_utf16_lossy(&buffer[..length]))
+            };
+
+            // FORK-MODIFICATION (2026-11-30)：候选路径改成**一串**，按顺序取
+            // 第一个**确实存在**的。
+            //
+            // 为什么不能只试一两个固定候选（2026-11-30 用 COM 探针实测，
+            // 脚本见 `.superpowers\sdd\lnk-probe3.ps1`）：
+            //   · `GetPath(flags=0)` 返回**已展开**的路径，但**相对路径**的目标
+            //     它按**进程当前工作目录**补全（不是快捷方式的工作目录），
+            //     补出来的路径通常压根不存在；
+            //   · `GetPath(SLGP_RAWPATH)` 返回原始路径，相对时可能仍是相对路径，
+            //     要按 `GetWorkingDirectory()` 记录的工作目录补全；
+            //   · 目标落在**超过 260 字符**的目录里时，Rust 的 `Path::exists()`
+            //     必然失败（没有 `\\?\` 前缀），也会被误判成「目标已失效」。
+            //
+            // 旧实现只试「展开后的绝对路径」与「手工展开 %VAR% 后的绝对路径」，
+            // 相对路径的目标一律解析不出来 ⇒「打开所在目录」回落到
+            // 「.lnk 自己所在的目录」—— 用户报的就是这个现象。
+            let mut candidates: Vec<PathBuf> = Vec::new();
+
+            if let Some(expanded) = read_path(0) {
+                candidates.push(PathBuf::from(expanded));
             }
 
-            // 第二级：拿原始路径，自己把 %VAR% 展开。
-            //
+            let raw = read_path(SLGP_RAWPATH.0 as u32);
+            let raw_expanded = raw.as_ref().map(|value| expand_environment_variables(value));
+
+            if let Some(raw_expanded) = raw_expanded.as_ref() {
+                candidates.push(PathBuf::from(raw_expanded));
+            }
+
+            // 先看前两个候选在不在（绝大多数快捷方式到这里就结束了）。
+            if let Some(found) = candidates
+                .iter()
+                .find(|candidate| crate::utils::path_exists_with_long_path_support(candidate))
+            {
+                return Some(found.to_string_lossy().into_owned());
+            }
+
             // ⚠️ 这里**绝对不能**调用 `IShellLinkW::Resolve()`：
             // 目标失效时它会弹出 Windows 自己的模态框（「快捷方式存在问题」），
             // 而 hwnd=NULL 时那个框没有父窗口 ⇒ 调用方被**永久阻塞**。
@@ -800,19 +832,39 @@ pub(super) fn resolve_windows_shortcut_target(path: &Path) -> Option<String> {
             // 更糟的是 `resolve_windows_shortcut_target` 还被**目录列表**调用
             // ⇒ 列表里只要出现一个断链快捷方式，整个应用就会卡死。
             // 展开环境变量我们自己就能做，没必要冒这个险。
-            if let Some(raw) = read_path(SLGP_RAWPATH.0 as u32) {
-                let manually_expanded = expand_environment_variables(&raw);
+            //
+            // 一个都不在 ⇒ 很可能就是**相对路径**的目标：
+            // 按「快捷方式记录的工作目录」与「快捷方式自己所在的目录」各补一次。
+            if let Some(raw_expanded) = raw_expanded.as_ref() {
+                if !Path::new(raw_expanded).is_absolute() {
+                    if let Some(working_directory) = read_working_directory() {
+                        let joined = PathBuf::from(working_directory).join(raw_expanded);
 
-                if Path::new(&manually_expanded).exists() {
-                    return Some(manually_expanded);
+                        if crate::utils::path_exists_with_long_path_support(&joined) {
+                            return Some(joined.to_string_lossy().into_owned());
+                        }
+
+                        candidates.push(joined);
+                    }
+
+                    if let Some(parent) = path.parent() {
+                        let joined = parent.join(raw_expanded);
+
+                        if crate::utils::path_exists_with_long_path_support(&joined) {
+                            return Some(joined.to_string_lossy().into_owned());
+                        }
+
+                        candidates.push(joined);
+                    }
                 }
-
-                // 目标确实已经不在了（断链）：仍把原始路径带回去，
-                // 上层据此判断「目标失效」，而不是「解析失败」。
-                return Some(raw);
             }
 
-            expanded
+            // 目标确实已经不在了（断链）：仍把路径带回去，
+            // 上层据此判断「目标失效」，而不是「解析失败」。
+            candidates
+                .into_iter()
+                .next()
+                .map(|value| value.to_string_lossy().into_owned())
         })();
 
         if needs_uninitialize {

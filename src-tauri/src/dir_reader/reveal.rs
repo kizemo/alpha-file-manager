@@ -128,11 +128,27 @@ where
         if let Some(target) = resolve_shortcut(path) {
             let target_path = PathBuf::from(target);
 
-            if target_path.exists() {
+            if crate::utils::path_exists_with_long_path_support(&target_path) {
+                // FORK-MODIFICATION (2026-11-30)：目标是**目录**时用 `OpenDirectory`
+                // （`explorer "<dir>"` —— 直接打开目标目录本身），
+                // 目标是**文件**时用 `Select`（`explorer /select,"<file>"` ——
+                // 打开它所在的目录并选中它）。这与 Explorer 的「打开文件所在位置」一致。
+                //
+                // 旧实现一律 `Select`：目标是目录时 `explorer /select,<dir>`
+                // 打开的是目标的**父目录**并选中那个目录；快捷方式就摆在目标旁边时
+                // ⇒ 打开的正是「快捷方式图标所在目录」。
+                let target_is_directory =
+                    crate::utils::path_kind_with_long_path_support(&target_path)
+                        == Some(crate::utils::PathKind::Directory);
+
                 return Ok(RevealTarget {
                     selected_path: target_path,
                     resolved_from_shortcut: true,
-                    mode: RevealMode::Select,
+                    mode: if target_is_directory {
+                        RevealMode::OpenDirectory
+                    } else {
+                        RevealMode::Select
+                    },
                 });
             }
 
@@ -229,13 +245,19 @@ pub fn clamp_reveal_timeout_ms(timeout_ms: u64) -> u64 {
 ///
 /// 口径（断链 / 解析失败都不报错，一律回落）：
 /// - 不是快捷方式 → 打开它自己的父目录 + 选中它自己。
-/// - 是快捷方式、目标能解析、目标还在 → 打开**目标的父目录** + 选中目标。
+/// - 是快捷方式、目标是**文件** → 打开**目标所在的目录** + 选中目标。
+/// - 是快捷方式、目标是**目录** → 打开**目标目录本身** + 选中目标。
 /// - 是快捷方式但目标解析不出来 / 目标已被删 → 打开 `.lnk` 自己的父目录 + 选中 `.lnk`。
 ///
 /// ⚠️ 目标**不要求是目录**（2026-11-07 修）：指向文件的快捷方式才是绝大多数，
 /// 早先实现在这里要求目标 `is_dir()`，于是「指向文件的快捷方式」一律回落成
 /// 「打开 `.lnk` 自己所在的目录」—— 用户看到的现象就是「点了没反应，
 /// 没跳到快捷方式指向的文件所在目录」。
+///
+/// ⚠️ 目标是**目录**时打开「目标目录本身」（2026-11-30 修）：旧实现一律用
+/// `parent_or_self(&target_path)`，于是「指向目录的快捷方式」打开的是目标的**父目录**。
+/// 快捷方式就摆在目标旁边时（`D:\Projects\foo.lnk` → `D:\Projects\foo`），
+/// 那个父目录**恰好就是快捷方式图标所在目录** —— 用户报的现象一模一样。
 pub fn resolve_reveal_entry_location(path: &Path) -> RevealEntryLocation {
     resolve_reveal_entry_location_with(path, resolve_shortcut_target)
 }
@@ -262,12 +284,34 @@ where
     let target_path = PathBuf::from(target);
 
     // 目标可能刚好在解析之后被删掉 —— 同样回落，不报错。
-    if !target_path.exists() {
+    if !crate::utils::path_exists_with_long_path_support(&target_path) {
         return fallback;
     }
 
+    // FORK-MODIFICATION (2026-11-30)：按 **Explorer 语义**分两种落点 ——
+    //   目标是**文件** ⇒ 打开它**所在的目录**，选中它；
+    //   目标是**目录** ⇒ 打开**目标目录本身**。
+    //
+    // 旧实现无条件用 `parent_or_self(&target_path)`，于是「指向目录的快捷方式」
+    // 打开的是目标的**父目录**。快捷方式就摆在目标旁边时
+    // （`D:\Projects\foo.lnk` 指向 `D:\Projects\foo`），那个父目录
+    // **恰好就是快捷方式自己所在的目录** —— 用户看到的现象正是
+    // 「打开的是快捷方式图标所在目录，而不是快捷方式指向的文件所在目录」
+    // （2026-11-30 用户报告）。
+    //
+    // 目标种类用长路径友好版判定：目标落在超过 260 字符的目录里时，
+    // 普通的 `is_dir()` 恒为 false，会把目录目标误判成文件目标。
+    let target_is_directory = crate::utils::path_kind_with_long_path_support(&target_path)
+        == Some(crate::utils::PathKind::Directory);
+
+    let directory_path = if target_is_directory {
+        target_path.clone()
+    } else {
+        parent_or_self(&target_path)
+    };
+
     RevealEntryLocation {
-        directory_path: parent_or_self(&target_path),
+        directory_path,
         focus_path: target_path,
         resolved_from_shortcut: true,
     }
@@ -540,7 +584,7 @@ mod tests {
     }
 
     #[test]
-    fn reveal_entry_location_of_a_directory_shortcut_points_at_the_directories_parent() {
+    fn reveal_entry_location_of_a_directory_shortcut_points_at_the_target_directory() {
         let directory = tempdir().expect("temp dir should be created");
         let shortcut = directory.path().join("projects.lnk");
         let target_directory = directory.path().join("Projects");
@@ -552,9 +596,59 @@ mod tests {
             Some(target_directory.to_string_lossy().into_owned())
         });
 
-        assert_eq!(location.directory_path, directory.path());
+        // Explorer 语义：目标是**目录** ⇒ 打开**目标目录本身**。
+        //
+        // 旧实现给的是 `directory.path()`（目标的父目录）—— 快捷方式就摆在目标旁边时，
+        // 那正好是「快捷方式图标所在目录」，正是 2026-11-30 用户报的现象。
+        assert_eq!(location.directory_path, target_directory);
         assert_eq!(location.focus_path, target_directory);
         assert!(location.resolved_from_shortcut);
+    }
+
+    #[test]
+    fn shortcut_with_a_directory_target_opens_the_target_directory_itself() {
+        let directory = tempdir().expect("temp dir should be created");
+        let shortcut = directory.path().join("projects.lnk");
+        let target_directory = directory.path().join("Projects");
+
+        fs::create_dir_all(&target_directory).expect("target directory should be created");
+        fs::write(&shortcut, "not a real lnk, the resolver is faked").expect("shortcut stub written");
+
+        let resolved = resolve_reveal_target_with(&shortcut, |_| {
+            Some(target_directory.to_string_lossy().into_owned())
+        })
+        .expect("a live shortcut target should be accepted");
+
+        // `OpenDirectory` ⇒ `explorer "<目标目录>"`（打开目标目录本身）。
+        // `Select` ⇒ `explorer /select,"<目标目录>"`（打开它的**父目录**并选中它）。
+        assert_eq!(resolved.selected_path, target_directory);
+        assert_eq!(resolved.mode, RevealMode::OpenDirectory);
+        assert!(resolved.resolved_from_shortcut);
+    }
+
+    #[test]
+    fn reveal_entry_location_of_a_sibling_directory_shortcut_differs_from_the_shortcut_folder() {
+        // 这一条是**判别力**用例：快捷方式与目标目录**同层**摆着时，
+        // 旧实现在这两处给出的落点与「快捷方式图标所在目录」**完全相同**，
+        // 用户根本分不出「解析失败回落」与「打开目标的父目录」——
+        // 于是「打开所在目录」看起来永远是「打开快捷方式自己那一层」。
+        let directory = tempdir().expect("temp dir should be created");
+        let shortcut = directory.path().join("Projects.lnk");
+        let target_directory = directory.path().join("Projects");
+
+        fs::create_dir_all(&target_directory).expect("target directory should be created");
+        fs::write(&shortcut, "not a real lnk, the resolver is faked").expect("shortcut stub written");
+
+        let location = resolve_reveal_entry_location_with(&shortcut, |_| {
+            Some(target_directory.to_string_lossy().into_owned())
+        });
+
+        assert_ne!(
+            location.directory_path,
+            directory.path(),
+            "落点必须与快捷方式所在目录不同，否则用户看到的仍是「图标所在目录」"
+        );
+        assert_eq!(location.directory_path, target_directory);
     }
 
     #[test]
