@@ -6,6 +6,8 @@ mod blocking_timeout;
 mod commands;
 mod drives;
 mod drives_platform;
+// FORK-MODIFICATION 2026-12-01：局域网主机的计算机名称解析（DNS PTR + 本机名）。
+mod host_name;
 mod mount;
 mod mountable;
 mod network_scan;

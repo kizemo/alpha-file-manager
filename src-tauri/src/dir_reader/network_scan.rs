@@ -28,6 +28,9 @@ pub struct NetworkShareEntry {
     pub host: String,
     pub share: Option<String>,
     pub remark: Option<String>,
+    /// FORK-MODIFICATION 2026-12-01：计算机名称。取不到就是 `None`，
+    /// 前端据此决定「名称行」渲不渲染（不再显示「仅主机」）。
+    pub host_name: Option<String>,
 }
 
 /// 解析点分十进制 IPv4 为网络字节序无关的 u32（高位在前）。
@@ -387,6 +390,7 @@ mod windows {
                                 host: host.clone(),
                                 share: Some(name),
                                 remark: if remark.is_empty() { None } else { Some(remark) },
+                                host_name: None,
                             });
                         }
                     }
@@ -407,6 +411,7 @@ mod windows {
                 host,
                 share: None,
                 remark: None,
+                host_name: None,
             });
         }
 
@@ -419,6 +424,10 @@ mod windows {
         if subnets.is_empty() {
             subnets = fallback_subnets();
         }
+
+        // FORK-MODIFICATION 2026-12-01：本机 IP 列表。取名时命中本机就直接用
+        // `GetComputerNameExW`，不去做 DNS 反查。
+        let local_ips: Vec<u32> = subnets.iter().map(|(ip, _)| *ip).collect();
 
         let mut hosts: Vec<u32> = Vec::new();
 
@@ -438,10 +447,20 @@ mod windows {
         }
 
         let live = probe_hosts(&hosts);
+        // FORK-MODIFICATION 2026-12-01：取计算机名（DNS PTR + 本机名）。
+        // 独立一遍并行解析，总时限 3 秒，不改动已验证的扫描流程。
+        let names = crate::dir_reader::host_name::resolve_host_names(&live, &local_ips);
         let mut entries = Vec::new();
 
         for ip in live {
-            entries.extend(enumerate_shares(ip));
+            let mut host_entries = enumerate_shares(ip);
+            let name = names.get(&ip).cloned();
+
+            for entry in &mut host_entries {
+                entry.host_name = name.clone();
+            }
+
+            entries.extend(host_entries);
         }
 
         sort_and_dedupe(&mut entries);
@@ -557,6 +576,7 @@ mod tests {
             host: host.to_string(),
             share: share.map(str::to_string),
             remark: None,
+            host_name: None,
         };
         let mut entries = vec![
             entry("192.168.1.10", Some("docs")),
