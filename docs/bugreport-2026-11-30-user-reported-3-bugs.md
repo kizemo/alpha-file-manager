@@ -374,9 +374,10 @@ vcvars64 + rustc 1.90.0 的 PATH，**不要**在 bash 里直接调 cargo）→
 - ✅ **真机装包点验**：本轮三缺陷全部通过（§6）。`tauri dev` 的界面结论一律作废，只认 `npm run tauri:build` 的产物。
 - ✅ **提交与发版**：已提交并发布 **3.24.3**（见 §9）。
 - ⬜ **#577 / #662 / #578**（上游移植项）未另做界面点验，本轮只由单测覆盖。
-- ⬜ **`release\README.md` 的统计数字未刷新**：仍是发版前的旧值（顶层 36 / 合计 91）；
-  盘上实测为顶层 37、`local-builds\` 61、合计 98。重算脚本 `.superpowers\sdd\b70\mirror-readme-sync.mjs`
-  （参数 `<repoRoot> <releases.json>`）本轮**未跑** ⇒ 下一轮补。
+- ✅ **`release\README.md` 的统计数字已刷新**：重算脚本 `.superpowers\sdd\b70\mirror-readme-sync.mjs`
+  （参数 `<repoRoot> <releases.json>`，其中 `releases.json` 必须是 **GitHub releases 数组**，不是站点 `version.json`）
+  输出 `match=13 rebuild=24 no_official=61 total=98 top=37` ⇒ 顶层 **37** 个（其中 **13** 个与官方一致）、
+  `release\local-builds\` **61** 个、合计 **98** 个。
 - ✅ 17 个语言包**未新增 key**（复用既有文案，无新增字符串 ⇒ 无需同步）。
 
 ---

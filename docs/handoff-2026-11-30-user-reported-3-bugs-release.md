@@ -147,9 +147,11 @@
 - `release\SHA256SUMS.txt` 已追加 `d58dd129… *Alpha File Manager_3.24.3_x64-setup.exe`；
 - `release\LOCAL-BUILDS.txt` 已更新 3.24.2 本地重建行（本地 sha256 `6fd63dc0…` / 46,849,552 B）与「最近更新」行；
 - `release\` 顶层新增 `Alpha File Manager_3.24.3_x64-setup.exe`（与官方资产逐字节一致）；
-- ⚠️ `release\README.md` 的统计数字**仍是发版前的旧值**（顶层 36 个 / 合计 91 个）；
-  盘上实测为顶层 **37** 个、`release\local-builds\` **61** 个、合计 **98** 个。
-  重算脚本 `.superpowers\sdd\b70\mirror-readme-sync.mjs`（参数 `<repoRoot> <releases.json>`）**本轮未跑**。
+- ✅ `release\README.md` 的统计数字**已重算**：脚本输出 `match=13 rebuild=24 no_official=61 total=98 top=37`
+  ⇒ 顶层 **37** 个（**13** 个与官方一致）、`release\local-builds\` **61** 个、合计 **98** 个。
+  脚本参数 `<repoRoot> <releases.json>`，其中 `releases.json` 是 **GitHub releases 数组**
+  （`gh api 'repos/kizemo/alpha-file-manager/releases?per_page=100' --jq '[.[] | {tag_name, assets: [.assets[] | {name, size, digest}]}]'`），
+  本轮落在 `.superpowers\sdd\b70\releases.json`。
 - `release\` 整个目录被 gitignore ⇒ 上述台账改动**只在盘上**，不进版本库。
 
 ## 6. 下一步
@@ -162,11 +164,8 @@
    清单目录 `docs\winget\manifests\k\`，校验脚本 `docs\winget\check-manifest.mjs`。
 4. **junction 端到端点验**、**#577/#662/#578 的界面点验**仍挂在待办里。
 5. **本地化 changelog 缺口**：`public/changelog/` 只有 `ch`（中文）跟到 3.24.3，其余 15 个语种仍停在 3.22.0。
-6. **`release\README.md` 统计数字待重算**：仍是发版前旧值（顶层 36 个 / 合计 91 个）；
-   盘上实测为顶层 **37** 个、`release\local-builds\` **61** 个、合计 **98** 个。
-   重算脚本 `.superpowers\sdd\b70\mirror-readme-sync.mjs`（参数 `<repoRoot> <releases.json>`，
-   依赖 `.superpowers\sdd\b64\mirror-check-324.mjs`）本轮**未跑**；
-   注意该目录被 gitignore ⇒ 刷新结果只在盘上，不进版本库。
+6. ~~`release\README.md` 统计数字待重算~~ → **已在本轮重算完成**（§5.5）：13 / 24 / 61 / 98 / 顶层 37。
+   该目录被 gitignore ⇒ 刷新结果只在盘上，不进版本库。
 
 ## 7. 本轮工具坑（别再踩）
 
@@ -193,6 +192,11 @@
 18. **`.cmd` / `.ps1` 脚本必须纯 ASCII**；`.cmd` 的 `echo` 里不能出现 `>`（会被当重定向符，仓库根会多出垃圾文件）；**`.cmd` 运行期间绝对不能编辑它**（cmd 按字节偏移逐行读）。
 19. **可恢复删除只有一条路**：`mavis-trash.cmd -- "<绝对路径>"`；`Remove-Item` 被硬拦。
 20. **永久删除的真机验收不要依赖 `Shift+Delete`**：单修饰键 + 非字母主键的注入会在 webview 里丢 `shiftKey`（Edge 隔离复现）。本轮改用状态栏垃圾桶下拉里的「从驱动器中删除」入口。
+21. **`mirror-readme-sync.mjs` 的 `startMarker` 与它自己写出的标题不一致**：脚本找 `当前状态：`（全角冒号），
+    写进 README 的却是 `当前状态（盘上实测重算…）：` ⇒ `indexOf` 返回 -1 ⇒ 退出码 4 `ANCHOR_MISSING start=-1`。
+    本轮已把 `startMarker` 改成 `当前状态（盘上实测重算`（`.superpowers\sdd\b70\mirror-readme-sync.mjs:126`）。
+    另：`releases.json` 必须是 **GitHub releases 数组**（元素含 `assets[]`），
+    站点 `version.json`（对象）会被拒：`releases json is not an array`。
 
 ## 8. 下一会话该读什么
 
