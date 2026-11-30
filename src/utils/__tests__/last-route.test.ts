@@ -67,11 +67,15 @@ describe('last-route', () => {
     expect(getLastRouteFromLocation(createRoute('quick-view'))).toBeNull();
   });
 
-  it('does not push a route when the last page is Home', () => {
+  // FORK-MODIFICATION 2026-12-03：主页退出导航后必须显式跳 /home，
+  // 不能再返回 null（null 会被根路径重定向落到导航器）。
+  it('pushes the home route when the last page is Home', () => {
     expect(getStartupRouteLocation({
       name: 'home',
       fullPageId: '',
-    })).toBeNull();
+    })).toEqual({
+      name: 'home',
+    });
   });
 
   it('returns a router location for a saved main page', () => {
@@ -96,7 +100,9 @@ describe('last-route', () => {
   });
 
   it('resolves a fixed startup page to a router location', () => {
-    expect(resolveStartupRouteLocation('home', undefined)).toBeNull();
+    expect(resolveStartupRouteLocation('home', undefined)).toEqual({
+      name: 'home',
+    });
     expect(resolveStartupRouteLocation('dashboard', undefined)).toEqual({
       name: 'dashboard',
     });

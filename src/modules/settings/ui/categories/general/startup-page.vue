@@ -53,7 +53,8 @@ const pageOptions: {
 
 const selectedPage = computed({
   get: () => {
-    const value = userSettingsStore.userSettings.startupPage ?? 'home';
+    // FORK-MODIFICATION 2026-12-03：兜底默认与 settings 默认值同向（navigator）。
+    const value = userSettingsStore.userSettings.startupPage ?? 'navigator';
     return pageOptions.find(option => option.value === value) ?? pageOptions[0];
   },
   set: (option) => {

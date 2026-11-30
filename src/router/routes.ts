@@ -4,13 +4,23 @@
 
 import HomePage from '@/modules/home/pages/home.vue';
 import {
-  BlocksIcon, FolderClosedIcon, HomeIcon, BookmarkIcon, SettingsIcon, XIcon,
+  BlocksIcon, FolderClosedIcon, BookmarkIcon, SettingsIcon, XIcon,
 } from '@lucide/vue';
 import type { RouteRecordRaw } from 'vue-router';
 
 export function loadNavigatorRoute() {
   return import('@/modules/navigator/pages/navigator.vue');
 }
+
+// FORK-MODIFICATION 2026-12-03：主页退出左侧导航。
+// `routes` 数组同时是侧边栏数据源（stores/runtime/app.ts 的 pages 逐项映射它），
+// 所以主页必须从数组里摘掉，而不是加隐藏标记。页面本身保留：
+// 老用户书签、深链、快捷键跳主页仍然可达，只是不再有导航入口。
+export const homeRoute: RouteRecordRaw = {
+  path: '/home',
+  name: 'home',
+  component: HomePage,
+};
 
 export const quickViewRoute: RouteRecordRaw = {
   path: '/quick-view',
@@ -34,12 +44,6 @@ export const extensionPageRoute: RouteRecordRaw = {
 };
 
 export const routes: Array<RouteRecordRaw & { icon: typeof XIcon }> = [
-  {
-    path: '/',
-    name: 'home',
-    icon: HomeIcon,
-    component: HomePage,
-  },
   {
     path: '/navigator',
     name: 'navigator',
