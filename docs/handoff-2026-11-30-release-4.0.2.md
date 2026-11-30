@@ -19,7 +19,8 @@
 1. 根修 terminal 程序查找：Windows 上不再 spawn 外部命令，改为直接扫 PATH。
 2. 版本号抬到 4.0.2，CHANGELOG 补条目，中英双语发版说明就绪。
 3. 出 4.0.2 安装包、真机验收、提交推送。
-4. **对外发布（站点上传 aiec.fun / GitHub Release）不在本轮自动执行范围**，须用户明确批准。
+4. 对外发布双通道（站点 aiec.fun + GitHub Release）：先经用户问卷批准「两个都发」，
+   随后执行完毕并公网回读核实，结果见 §6.1。
 
 ## 三、已完成的改动（已验证）
 
@@ -122,12 +123,42 @@ UIA 文本（JSON 转义后原样）：
 推送结果：见 `git log --oneline origin/main -3`（本文档自身的 sha 以该命令为准，
 台账不自引用 sha，避免写完即失效）。
 
+### 6.1 对外发布结果（用户批准「两个都发」后执行，双通道均已上线）
+
+批准方式：ask_user 问卷，用户答复「两个都发（站点 + GitHub）」。
+`prepare`（本地准备）先行完成：站点源目录 `E:\办公文件\L1网站\alpha-file-manager`
+的 `version.json` 写为 4.0.2（4.0.1 归档进 `history[]`，共 20 条；platforms 键
+`windows-x86_64`），安装包拷入站点源目录且哈希一致；`prepare --write-notes`
+生成 `_release-notes-v4.0.2.md`（含构建信息）。
+
+**GitHub 通道（已上线，gh release view 核实）**：
+
+- Release：tag `v4.0.2`，name `Alpha File Manager v4.0.2`，isDraft=false、isPrerelease=false。
+- 资产：`Alpha_File_Manager_4.0.2_x64-setup.exe`，46,978,466 B，
+  digest `sha256:2361beb659c1334a59108b6ffa1c5dec26333b4ceaaa8166b60d32ccb6c7bfd7`，state=uploaded。
+- URL：https://github.com/kizemo/alpha-file-manager/releases/tag/v4.0.2
+- 日志：`.superpowers/sdd/publish-github-402.log`。
+
+**站点通道（已上传，脚本自带公网回读校验通过）**：
+
+- `release-publish.mjs upload` 把站点源目录全部安装包（46 个）连同
+  index.html / .htaccess / version.json / download.php 重传；SFTP 逐包回读
+  md5+size 均一致（含 `Alpha_File_Manager_4.0.2_x64-setup.exe  OK  md5+size 均一致`）。
+- 完成后自动 `verify()`（带 cache-busting）盘上回读结论：
+  - 线上版本 `4.0.2`，发布日期 `2026-11-30T12:33:22Z`；
+  - 清单 sha256 = 本地包 sha256 = `2361beb659c1334a59108b6ffa1c5dec26333b4ceaaa8166b60d32ccb6c7bfd7`；
+  - 源站包大小 46,978,466 B（绕过缓存）、边缘包大小 46,978,466 B（CF-Cache-Status=MISS）；
+  - `[verify] 通过：版本号 / 大小 / sha256 三项均一致（源站与边缘都已生效）`，无警告。
+- 线上入口：https://www.aiec.fun/alpha-file-manager/ （清单 version.json 同目录）。
+- 日志：`.superpowers/sdd/publish-upload-402.log`。
+
+本节回填另起一笔 docs commit（只 add 本文件），sha 以 `git log --oneline origin/main` 为准。
+
 ## 七、待办 / 下一步
 
-1. **对外发布待用户批准**：`scripts/release-publish.mjs upload`（SFTP 上站 aiec.fun）与
-   `scripts/release-publish.mjs github`（GitHub Release v4.0.2）属对外动作，未获批准前不执行。
-   `prepare` 是本地准备（改版本号、写站点 `version.json`、把安装包拷进站点目录
-   `E:\办公文件\L1网站\alpha-file-manager`）。
+1. **对外发布已完成**：用户批准「两个都发（站点 + GitHub）」后，`upload` 与 `github`
+   均已执行并回读核实（见 §6.1），无剩余发布动作。若日后重发，仍走
+   `scripts/release-publish.mjs` 的 prepare → upload / github，且对外动作须先获用户批准。
 2. 夹具已收尾（见 §5），无需再清理。
 3. terminal 列表的实机观感未单独取 UI 证据：本项以 Rust 单测（好样本/坏样本）覆盖，
    未新造 GUI 脚本；若后续要求实机看列表加载速度，需要另开一条 GUI 判据。
@@ -165,3 +196,6 @@ UIA 文本（JSON 转义后原样）：
 - 发版脚本：`scripts/release-publish.mjs`、`scripts/sync-version.js`、
   `scripts/verify-changelog.mjs`、`scripts/publish-bundle-to-release.mjs`
 - 验收脚本：`.superpowers/sdd/verify-lan-hostname.ps1`、`.superpowers/sdd/afm-ui.ps1`
+- 对外发布：`.superpowers/sdd/publish-github-402.log`、`.superpowers/sdd/publish-upload-402.log`、
+  发版说明 `.superpowers/sdd/notes-4.0.2.md`、站点源清单
+  `E:\办公文件\L1网站\alpha-file-manager\version.json`
