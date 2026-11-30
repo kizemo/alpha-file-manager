@@ -12,15 +12,22 @@ mod macos;
 mod types;
 #[cfg(target_os = "windows")]
 mod windows;
+#[cfg(target_os = "windows")]
+mod windows_path;
 
 #[allow(unused_imports)]
 pub use types::{GetAvailableTerminalsResult, OpenTerminalResult, TerminalInfo};
 
+#[cfg(not(target_os = "windows"))]
 use crate::process_runner::command_succeeds;
 use std::collections::HashMap;
 use std::path::Path;
+#[cfg(not(target_os = "windows"))]
 use std::time::Duration;
 
+/// 非 Windows 平台查 PATH 的超时。Windows 走 `windows_path` 直接扫 PATH，
+/// 不 spawn `where.exe`（实测理由见该模块顶部），因此没有超时语义。
+#[cfg(not(target_os = "windows"))]
 pub(super) const COMMAND_LOOKUP_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[tauri::command]
@@ -142,7 +149,9 @@ pub async fn get_terminal_icons() -> HashMap<String, String> {
 pub(super) fn command_exists(cmd: &str) -> bool {
     #[cfg(target_os = "windows")]
     {
-        command_succeeds("where", &[cmd], COMMAND_LOOKUP_TIMEOUT)
+        // 直接扫 PATH：不 spawn `where.exe`。本机 `where.exe` 冷启动就要 1.25 s，
+        // 会撞上 2 s 超时被误判成「不存在」（terminal::custom 的既有用例就是这么红的）。
+        windows_path::find_first(cmd).is_some()
     }
     #[cfg(not(target_os = "windows"))]
     {

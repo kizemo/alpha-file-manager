@@ -5,8 +5,7 @@
 use super::command_exists;
 use super::jsonc::parse_jsonc;
 use super::types::{GetAvailableTerminalsResult, OpenTerminalResult, TerminalInfo};
-use super::COMMAND_LOOKUP_TIMEOUT;
-use crate::process_runner::{run_command_blocking, ProcessRunOutput};
+use super::windows_path;
 use std::collections::HashMap;
 use std::path::Path;
 use std::process::Command;
@@ -301,7 +300,7 @@ fn find_executable_path(commandline: &str) -> Option<String> {
         if expanded_path.is_absolute() && expanded_path.exists() {
             if crate::system_icons::is_windows_apps_alias_path(&expanded) {
                 if let Some(file_name) = expanded_path.file_name().and_then(|name| name.to_str()) {
-                    if let Some(resolved) = resolve_via_where(file_name) {
+                    if let Some(resolved) = resolve_executable_path(file_name) {
                         return Some(resolved);
                     }
                 }
@@ -310,7 +309,7 @@ fn find_executable_path(commandline: &str) -> Option<String> {
             }
         }
 
-        return resolve_via_where(&expanded);
+        return resolve_executable_path(&expanded);
     }
 
     let parts: Vec<&str> = trimmed.split_whitespace().collect();
@@ -322,7 +321,7 @@ fn find_executable_path(commandline: &str) -> Option<String> {
         if expanded_path.is_absolute() && expanded_path.exists() {
             if crate::system_icons::is_windows_apps_alias_path(&expanded) {
                 if let Some(file_name) = expanded_path.file_name().and_then(|name| name.to_str()) {
-                    if let Some(resolved) = resolve_via_where(file_name) {
+                    if let Some(resolved) = resolve_executable_path(file_name) {
                         return Some(resolved);
                     }
                 }
@@ -332,7 +331,7 @@ fn find_executable_path(commandline: &str) -> Option<String> {
         }
 
         if expanded.ends_with(".exe") || expanded.ends_with(".cmd") || expanded.ends_with(".com") {
-            if let Some(found) = resolve_via_where(&expanded) {
+            if let Some(found) = resolve_executable_path(&expanded) {
                 return Some(found);
             }
         }
@@ -340,25 +339,20 @@ fn find_executable_path(commandline: &str) -> Option<String> {
 
     if let Some(first_token) = parts.first() {
         let expanded = expand_env_vars(first_token);
-        return resolve_via_where(&expanded);
+        return resolve_executable_path(&expanded);
     }
 
     None
 }
 
-fn resolve_via_where(exe_name: &str) -> Option<String> {
-    let ProcessRunOutput { stdout, status } =
-        run_command_blocking("where", &[exe_name], COMMAND_LOOKUP_TIMEOUT).ok()?;
-
-    if !status.success() {
-        return None;
-    }
-
-    let decoded_stdout = String::from_utf8_lossy(&stdout);
+fn resolve_executable_path(exe_name: &str) -> Option<String> {
+    // 直接扫 PATH，不 spawn `where.exe`（实测理由见 windows_path 顶部）。
+    let hits = windows_path::find_all(exe_name);
     let mut windows_apps_fallback: Option<String> = None;
 
-    for line in decoded_stdout.lines() {
-        let trimmed = line.trim();
+    for hit in hits {
+        let hit_text = hit.to_string_lossy().into_owned();
+        let trimmed = hit_text.trim();
         if trimmed.is_empty() || !Path::new(trimmed).exists() {
             continue;
         }
