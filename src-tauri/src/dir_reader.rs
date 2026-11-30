@@ -8,6 +8,7 @@ mod drives;
 mod drives_platform;
 mod mount;
 mod mountable;
+mod network_scan;
 mod network_shares;
 mod path_helpers;
 mod path_volume;

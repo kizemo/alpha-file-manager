@@ -2131,5 +2131,8 @@
     "detected": "The interface renderer process crashed. Trying to recover automatically...",
     "recovered": "The interface is working again.",
     "recoveryFailed": "The interface could not be recovered automatically. Please restart the app."
-  }
+  },
+  "networkScanLabel": "Scan LAN shares",
+  "networkScanEmpty": "No addable shares found",
+  "networkScanHostOnly": "Host only"
 }

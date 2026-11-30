@@ -225,6 +225,7 @@ commands.allow = [
   "reveal_in_explorer",
   "run_extension_command",
   "save_system_clipboard_image_to_temp",
+  "scan_network_shares",
   "search_directory_recursive",
   "set_default_file_manager",
   "set_drag_no_activate",
