@@ -9,6 +9,8 @@
 用户指令：界面左下角「添加网络驱动器」点开后应当**扫描局域网**，列出可识别、可添加的
 网络共享，点击条目即可选择并自动填写表单。完成后**升版本号到 4.0.1 双通道发版**
 （站点 aiec.fun + GitHub Release），**commit 并 push**，落盘 handoff + 回答正文给接力 prompt。
+追加指令：`C:\Users\Duanyi` 下散落的 afm-* 调试目录/文件必须收进项目目录；有价值的 git/push，
+临时文件收进项目路径；**任何删除必须先列清单经用户批准，绝不可误删有用文件**。
 
 - 基线：HEAD `351c7d13` = origin/main（其上一轮已发布 3.24.3 三缺陷修复）。
 - 家规（AGENTS.md）：面向用户输出一律简体中文；品牌名 Alpha File Manager 锁定；
@@ -81,7 +83,7 @@
   **非本功能代码缺陷**（未触碰 terminal/process_runner）。安静环境重跑全套即绿。
   鉴别脚本：`.superpowers/sdd/test-terminal-only.cmd`（单测 + --nocapture）。
 
-## 4. 版本与发版
+## 4. 版本与发版【已验证：双通道公网回读 PASS】
 
 - `package.json` → 4.0.1；`npm run sync-version` 同步 3 个 Cargo manifest + Cargo.lock。【已验证】
 - `CHANGELOG.md` 顶部 `## [4.0.1] - November 2026`（Added：The network drive dialog finds LAN shares by itself；
@@ -99,28 +101,44 @@
 - **处置（正确路线）**：先用已验证成功的 `build-fb4.cmd`（带 vcvars64 + 钉住工具链）出含修复的新包，
   再 `prepare --bump none --skip-build --notes-file ./_notes-4.0.1.md`（--skip-build 走
   sync-version + 直接取 release/ 最新产物，不再触发裸 cargo）。**不改产品代码、不改 release-publish.mjs。**
-- 注意：`latestInstaller` 同时看 `release/` 与 `release/local-builds/`，按 mtime 取最新；
-  build-fb4 末步 publish-bundle-to-release.mjs 会把新包放进 release/，prepare --skip-build 才挑得到。
+- 注意：`latestInstaller` 同时看 `release/` 与 `release/local-builds/`，按 mtime 取最新。
+  **订正（本轮实测）**：build-fb4.cmd 只跑裸 `npm run tauri build`，**不含** publish-bundle-to-release
+  步骤（旧文档此处说法有误）；新包是手动 `Copy-Item` 进 `release\local-builds\` 后
+  prepare --skip-build 才挑得到。勿把旧安装包放进 local-builds（mtime 会污染挑选）。
 
-### 发版流水线（scripts/release-publish.mjs）
-  1. `node scripts/release-publish.mjs prepare --bump none --skip-build --notes-file ./_notes-4.0.1.md`
-     （**必须 --bump none**，默认 patch 会顶高版本号；--skip-build 前提是新包已在 release/。
-     更新站点源 version.json、归档旧版进 history[]、复制安装包进站点源并 sha256 复核）
-  2. `node scripts/release-publish.mjs prepare --write-notes ./_notes-4.0.1.md`
-     （生成站点源目录 `_release-notes-v4.0.1.md`，github 子命令只读它、从不生成）
-  3. `node scripts/release-publish.mjs upload`（SFTP 上传 + 自动 verify 回读）
-  4. `node scripts/release-publish.mjs github`（gh 已登录 kizemo，仓库 kizemo/alpha-file-manager）
-  5. `node scripts/release-publish.mjs verify`（公网回读；Cloudflare 边缘缓存未过期只警告不 fail）
-- Node fetch 公网需 `NODE_USE_ENV_PROXY=1` + `HTTPS_PROXY=http://127.0.0.1:7897`（upload/verify/github 涉网时）。
+### 发版流水线（scripts/release-publish.mjs）——本轮实际执行顺序
+  1. `prepare --bump none --skip-build --notes-file ./_notes-4.0.1.md`（**必须 --bump none**，
+     默认 patch 会顶高版本号。更新站点源 version.json → 4.0.1、归档 3.24.3 进 history[]、
+     复制安装包进站点源并 sha256 复核）。exit 0。
+  2. `prepare --write-notes ./_notes-4.0.1.md`（生成站点源 `_release-notes-v4.0.1.md` 2186 B，
+     github 子命令只读它、从不生成）。exit 0。
+  3. **定向上传（本轮修正姿势）**：`release-publish.mjs upload` 是全量模式，会重传站点目录里
+     所有 .exe（~1.8GB），本轮起步后即主动取消。改用
+     `E:\办公文件\L1网站\.venv-sftp\Scripts\python.exe E:\办公文件\L1网站\alpha-file-manager\_upload_alpha_files.py --only index.html --only .htaccess --only version.json --only download.php --only Alpha_File_Manager_4.0.1_x64-setup.exe`
+     ⇒ 5 文件（44.81MB）服务器端 md5+size 校验全 OK。download.php 是动态 302 直链
+     （每次访问扫目录取最高版本），发新版无需改它。
+  4. **git commit + push 必须先于 github**：gh release create 的 tag 默认指向远端默认分支 HEAD，
+     先 push 才能让 v4.0.1 挂在新 HEAD 上。
+  5. `github`（gh 已登录 kizemo，仓库 kizemo/alpha-file-manager；PATH 补 `C:\Program Files\GitHub CLI`）
+     ⇒ 创建 https://github.com/kizemo/alpha-file-manager/releases/tag/v4.0.1 ，
+     资产 46,925,147 B、digest 3dd905fe…（与站点一致）。
+  6. `verify`（公网回读）⇒ 线上版本 4.0.1、pub_date 2026-11-30T07:25:10Z、
+     清单/本地/源站/边缘 sha256 与大小三项均一致（CF-Cache-Status=MISS，源站与边缘都已生效）。
+     VERIFY_EXIT=0。
+- Node fetch 公网需 `NODE_USE_ENV_PROXY=1` + `HTTPS_PROXY=http://127.0.0.1:7897`（verify/github 涉网时）。
 - **旧包数字作废**：第一版 4.0.1 包 46,933,819 B / SHA256 49D736E3…（mtime 14:26:38）**不含 NUL 修复**，
-  不得沿用；新包 sha/大小以重打后盘上回读为准。
-- 新安装包名 / 大小 / sha256 / commit hash：【待回填】
-- 站点与 GitHub Release 公网回读结果：【待回填】
+  不得沿用。
+- **新包权威数字【已验证】**：`Alpha File Manager_4.0.1_x64-setup.exe`，**46,925,147 B**，
+  mtime 2026-11-30 15:07:22，SHA256 `3DD905FE4C9587D12323549AC46C8DC9FD23A553A1C8288CAEC0BF7852301E24`。
+  四份副本 sha 一致：`src-tauri\target\release\bundle\nsis\`、`release\local-builds\`、
+  `release\` 顶层（发版后复制，与官方资产逐字节一致）、站点源
+  `E:\办公文件\L1网站\alpha-file-manager\Alpha_File_Manager_4.0.1_x64-setup.exe`。
+  exe 本体 88,965,632 B。
 
 ## 5. 真机点验
 
 - 夹具：`net share AFMLanTest` = `C:\Users\Duanyi\afm-lan-fixture`，Everyone READ，
-  remark "AFM 4.0.1 acceptance fixture"。**验收后必须 `net share AFMLanTest /delete` 清理。**
+  remark "AFM 4.0.1 acceptance fixture"。**验收后已清理（见 §7）。**
 - 装置：`.superpowers/sdd/afm-ui.ps1`（UIA + 真鼠标事件；release 版 WebView2 CDP 不可用）。
   目标 exe：`src-tauri\target\release\alpha-file-manager.exe`。
   启动后先关更新日志模态框（按钮名「关闭」）；点击前 focus 强制 TOPMOST；
@@ -136,12 +154,19 @@
 - 点「连接」后 `net use` 出现 `OK Z:` 但对话框报「找不到」⇒ 即 NUL bug（见 §2 修复）。
 - 复验环境已确认干净：无 alpha-file-manager 进程；夹具共享仍在；`net use` 空（Z: 已卸载）。
 
-### 新包复验（含 NUL 修复）【待回填】
+### 新包复验（含 NUL 修复）【已验证 PASS】
 - 判据：clickrow 添加网络驱动器 → 等 14s 扫描 → 点 `192\.168\.1\.8\\AFMLanTest` → 点 `^连接$`
   → 期望 `net use` 出现 Z: 且对话框**无「找不到」错误**。截图 + UIA 文本判据。
 - 本模型不支持看图（read png 返回 model does not support images）⇒ 截图只作交付证据，
   判据必须走 UIA 文本 / ValuePattern / net use / 日志。
-- 复验命令与结果：【待回填】
+- **复验命令与结果【已验证 PASS】**：杀旧测试实例（Get-Process 按 Path 过滤 `*\target\release\*`，
+  不碰用户已安装实例）→ Start-Process 新包 exe → 等 10s → afm-ui.ps1 `-Action focus` →
+  clickrow「添加网络驱动器」→ 等 14s 扫描 → clickrow `192\.168\.1\.8\\AFMLanTest` →
+  ValuePattern 证实 host/share 自动填写 → 点「连接」→ `net use` 出现 **OK Z:** 且对话框
+  **无「找不到」错误**、侧栏出现 Z ⇒ 全流程 PASS。
+  截图 `reports/afm-4.0.1-lan-autofill-fixed.png`（798,290 B，15:14:10）。
+- 姿势坑：最小化窗口 clickrow 会点空 ⇒ 先 `-Action focus` 强制 TOPMOST 再点；
+  afm-ui.ps1 不自启应用（先 Start-Process + 等 10s）。
 
 ## 6. 本轮工具坑（新会话必读）
 
@@ -157,6 +182,7 @@
 8. terminal 那条测试是 2s 时限敏感测试，高负载下会抖；判红先单跑鉴别，别急着改基线代码。
 9. **工作树有另一会话的 relay 未提交改动**（AGENTS.md、docs/AGENT-RELAY.md、docs/RELAY-*.md、
    docs/relay/* 等）：不得触碰/丢弃；commit 只选择性 `git add` 本任务文件。
+   本轮 relay 链已 9/9 done（docs/relay.json status=done），其改动仍留给属主会话处置。
 10. Rust 工具链钉 1.90.0（`C:\Users\Duanyi\.rustup\toolchains\1.90.0-x86_64-pc-windows-msvc\bin`），
     cargo 不在 PATH；MSVC 靠 vcvars64.bat；测试走 test-lib-offline.cmd、打包走 build-fb4.cmd。
 11. git push 失败两条路都试：代理断 ⇒ `git -c http.proxy= push origin main`；
@@ -169,6 +195,23 @@
 14. 额度闸门：有未终态后台任务时禁止结束本轮；ack 文件
     `E:\Users\Duanyi\.minimax\.minimax\maintenance\.bgtask_ack.json` 写前必须先 read、保留旧条目，
     且要在闸门触发的那一轮内重写才放行。
+15. **`release-publish.mjs upload` 是全量模式**（重传目录里所有 .exe，~1.8GB）⇒ 发新版只用
+    `_upload_alpha_files.py --only <文件>`（可重复）定向传页面 + version.json + 新包，再单独 verify。
+16. **github 子命令必须在 git push 之后**：gh release create 的 tag 默认挂远端默认分支 HEAD，
+    先建 release 会把 v4.0.1 挂在旧 HEAD 上。
+17. **bash 硬安全策略**：Set-Location 改 cwd 后再写相对路径目标会被拦
+    （"write/delete targets cannot be verified safely after a command working directory change"）
+    ⇒ 写操作一律全绝对路径、尽量不改 cwd。
+18. **用户清理指令**：afm-* 调试产物不得散落 `C:\Users\Duanyi`；统一收进项目
+    `fixtures-archive\`（.gitignore 已加 `/fixtures-archive/`，不入 git——都是临时夹具非源码）；
+    删源必须先列清单经用户批准（mavis-trash 可恢复删除）。小文件大户是 afm-b73-fixture
+    （89,990 个），Copy-Item -Recurse 超 600s 默认时限会被杀；用 robocopy 断点续传 +
+    显式 timeout=1800，退出码 0–7 均属成功。
+19. **mavis-trash 对大目录会假失败**：mavis-trash.js 内部 execFileSync timeout=30000，
+    数万个文件的回收站移动超 30s 即报 `failed to trash`（stderr 空）、退出码 1，
+    但 Shell COM 移动往往已完成。判据不认工具报错，认两条盘上证据：
+    ① 源 Test-Path=False；② 回收站 COM 枚举（`Shell.Application.NameSpace(10)`，
+    GetDetailsOf($item,1)=原位置）里能找到该项。两者齐 = 删除成功且可恢复。
 
 ## 7. 提交与收尾
 
@@ -176,13 +219,72 @@
   只 add 本任务文件（含 17 语言包、ACL toml、双语 CHANGELOG、package.json、3 个 Cargo.toml、
   Cargo.lock、network_scan.rs、network_shares.rs、use-network-share-scan.ts、mount-dialog.vue、
   composables/index.ts、drive-info.ts、dir_reader.rs、commands.rs、lib.rs）。
-  relay 文件与 _notes-4.0.1.md 不入库；handoff 与两张验收 png 按惯例入库。
-- commit hash / push 结果：【待回填】
-- 夹具清理结果：【待回填】
+  relay 文件与 _notes-4.0.1.md 不入库；handoff 与三张验收 png 按惯例入库。
+- **commit hash / push 结果【已验证】**：
+  - `711b1a6e` feat(network-drive): 局域网扫描 + 点选自动填写（26 files，+856/-17）
+  - `a7119016` fix(network-drive): WNet 本地名补 NUL（1 file，+26/-4）
+  - `0c49edd5` release: 4.0.1（10 files：版本/CHANGELOG/handoff/3 png/.gitignore）
+  - `5429ae28` release: 同步两个子 crate 的版本号到 4.0.1
+  - push：`351c7d13..5429ae28 main -> main` 一次成功（PUSH_OK），先于 github 子命令。
+- **夹具清理结果【已验证】**：测试实例 pid=504352 已杀（按 Path 过滤 `*\target\release\*`）；
+  `net use Z: /delete /y` 成功；`net share AFMLanTest /delete` 成功；回读 net use 空、
+  本机共享只剩 IPC$。
+- **afm-* 转移与清理**：`C:\Users\Duanyi` 下 21 个 afm-* 目录 + afm3120-setup.exe（45,108,983 B）
+  全部复制进 `fixtures-archive\`。首次 Copy-Item 任务 600s 默认时限被杀（前 8 项已落盘），
+  改 robocopy 断点续传（1800s 时限）完成；robocopy 退出码 1 = 有文件复制，属成功。
+  **22 项逐项 src/dst 文件数+字节数核对全 ok=True**（2026-11-30 盘上回读）：
+
+  | 项 | 类型 | 文件数 | 字节数 |
+  |---|---|---|---|
+  | afm-acc | dir | 719 | 442,496,111 |
+  | afm-accept-3120 | dir | 0 | 0 |
+  | afm-acceptance | dir | 3 | 118 |
+  | afm-acceptance-fixtures | dir | 29 | 2,321,895 |
+  | afm-b3-fixture | dir | 5 | 818 |
+  | afm-b3-select | dir | 1 | 22 |
+  | afm-b3-target | dir | 1 | 20 |
+  | afm-b73-fixture | dir | 89,990 | 209,969 |
+  | afm-b73-isolated | dir | 2,510 | 28,639,882 |
+  | afm-b82-isolated | dir | 1,709 | 18,982,195 |
+  | afm-b91-fixture | dir | 6 | 26,624 |
+  | afm-c1-lab | dir | 1 | 10 |
+  | afm-delete-lab | dir | 12 | 60 |
+  | afm-e2e-override-probe | dir | 0 | 0 |
+  | afm-fixture-r10 | dir | 47 | 191 |
+  | afm-git-accept-repo | dir | 19 | 27,282 |
+  | afm-lan-fixture | dir | 1 | 39 |
+  | afm-mcp-spike | dir | 4 | 586 |
+  | afm-perm-lab | dir | 3 | 38,659 |
+  | afm-reveal-fixture | dir | 10 | 4,991 |
+  | afm-rust-search-fixtures | dir | 280 | 279 |
+  | afm3120-setup.exe | file | 1 | 45,108,983 |
+
+  合计 95,351 个文件、537,858,734 B（约 513 MB）。顶层全名单已回读：除 afm-* 外还有
+  他会话散落物（cc-*、diag_*、startmenu_*、handoff-*.md 等，属其他任务），只报告、不触碰。
+  **删源已批准并执行完毕**：用户经问卷批准删除全部 22 项（2026-11-30）。mavis-trash 执行：
+  21 项报 moved to trash；afm-b73-fixture 报 failed（stderr 为空）但源目录回读 exists=False。
+  根因：mavis-trash.js 内部 execFileSync 有 **timeout=30000** 硬超时，89,990 个文件的
+  回收站移动超 30s，pwsh 被杀报错，但 Shell COM 移动实际已完成（假失败）。
+  **回收站 COM 枚举回读（Shell.Application NameSpace(10)）：22 项全部在回收站**，
+  含 afm-b73-fixture（isDir=True，orig=C:\Users\Duanyi），全部可恢复；
+  用户目录 22 项 Test-Path 全 False。项目内 fixtures-archive\ 副本为权威存档。
+  注意：afm-rust-search-fixtures 为今日 relay 末段产物（链已 9/9 done，无活链占用）；
+  afm-b73-fixture 曾是坏档夹具约定位置，内容已随转移保留。
+- **release/ 台账【已验证】**：顶层复制官方一致包（sha 3DD905FE… 回读一致）；
+  `SHA256SUMS.txt` 追加 `3dd905fe… *Alpha File Manager_4.0.1_x64-setup.exe`；
+  `LOCAL-BUILDS.txt` 「最近更新」行改记 4.0.1 走正式通道（4.0.1 与官方逐字节一致，
+  按约定记 SHA256SUMS 而非 LOCAL-BUILDS 行）；`README.md` 用
+  `.superpowers\sdd\b70\mirror-readme-sync.mjs <repoRoot> <releases.json>` 重算
+  （releases.json = `gh api 'repos/kizemo/alpha-file-manager/releases?per_page=100'`，
+  47 条，落仓库根 `_releases-4.0.1.json` 不入库）：
+  **match=15 rebuild=24 no_official=61 total=100 top=38**（上轮 13/24/61/98/37，
+  +2 match = 顶层与 local-builds 各一份 4.0.1）。README rewritten bytes=19277。
 
 ## 8. 下一步
 
-收口前：build-fb4 出新包 → 盘上回读新包 sha/大小 → 新包真机复验全流程 → 发版五步
-（prepare --skip-build / write-notes / upload / github / verify）→ commit + push → 删夹具
-→ 回填本文档所有【待回填】。
-收口后：本任务即闭环；工作树仅剩另一会话的 relay 改动，由其属主会话处置。
+本任务主体已闭环：功能 + NUL 修复发布 4.0.1，双通道 verify PASS，4 笔 commit 已 push，
+现场夹具已清理，release/ 台账已更新。
+本轮已全部收口：afm-* 22 项归档进 fixtures-archive\ 逐项核对一致，删源经用户批准并
+mavis-trash 执行完毕（22 项全部在回收站、可恢复，见 §7）；handoff 回填完毕并 commit + push。
+工作树仅剩另一会话的 relay 改动，由其属主会话处置。
+新会话若要继续本项目：先读 AGENTS.md 家规 + 本文档，再按本仓库 docs/ 台账判断待办。
