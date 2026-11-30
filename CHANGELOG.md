@@ -1,5 +1,15 @@
 # Changelog
 
+## [4.0.2] - November 2026
+
+**Summary:** The "Add network drive" dialog now tells you which computer a scanned share belongs to. After a scan, every result is labelled with the name of the machine that offers it, so the right host can be picked without cross-checking addresses by hand. This release also removes the stall that appeared in the list of available terminals on slow or heavily scanned machines.
+
+### What changed
+
+**Changed** **A scanned share now shows the name of the computer that offers it** - The scan used to label every result "host only", which said nothing about the machine behind the address. Each entry now shows the computer name, and a share with a name of its own is shown as "COMPUTER\SHARE". The name is taken from the network's own reverse lookup record for the address; when a machine publishes no such record the line is left out rather than falling back to the old wording. Picking an entry still fills in the address and the share path exactly as before.
+
+**Fixed** **The list of available terminals no longer stalls** - Every candidate terminal was looked up by starting a separate helper program, and on a slow or heavily scanned machine that helper could take longer than the time allowed for it, so installed terminals were reported as missing and the list took seconds to appear. The lookup now reads the search path directly, without starting anything, and the same answers come back.
+
 ## [4.0.1] - November 2026
 
 **Summary:** "Add network drive" now scans the local network for you. On Windows, opening the dialog lists the SMB shares it can find on your subnet, and clicking an entry fills in the server and the share path automatically - no more typing UNC paths by hand. This release also fixes a mount defect: with the drive letter left on "auto", a mount that had really succeeded could still be reported as "mounted, but the drive cannot be found".
