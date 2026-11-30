@@ -1,5 +1,15 @@
 # Changelog
 
+## [4.0.1] - November 2026
+
+**Summary:** "Add network drive" now scans the local network for you. On Windows, opening the dialog lists the SMB shares it can find on your subnet, and clicking an entry fills in the server and the share path automatically - no more typing UNC paths by hand. This release also fixes a mount defect: with the drive letter left on "auto", a mount that had really succeeded could still be reported as "mounted, but the drive cannot be found".
+
+### What changed
+
+**Added** **The network drive dialog finds LAN shares by itself** - Opening "Add network drive" on the SMB tab starts a scan of the local subnet: hosts with the file-sharing port open are asked for their share list, and the shares that can be added are listed together with the host address and the share remark. Clicking an entry fills the server address and the remote share path into the form; the mount name and the drive letter keep deriving themselves as before. Administrative shares whose names end in `$` are left out. A host that answers the port probe but whose share list cannot be read is still offered, so its address can be filled in by hand. The scan runs in the background with a fixed time budget, can be repeated with a rescan button, and shows an empty-state message when nothing is found.
+
+**Fixed** **An auto-assigned drive letter is now always found after a successful mount** - When the drive letter is left on "auto", the app asks Windows which letter the new mapping landed on once the mount succeeds. The drive-letter parameter handed to that system query was missing its string terminator, so the query read past its own buffer and the answer depended on whatever happened to sit next to it in memory: sometimes the letter was found, sometimes the dialog claimed "mounted, but the drive cannot be found" even though the mapping was really there. The parameter is now built correctly, and a successfully mounted share is reported with its drive letter every time.
+
 ## [3.24.3] - November 2026
 
 **Summary:** Three defects reported by users are fixed: a shortcut now opens the folder of its target instead of the folder it sits in, deleting a directory that holds many files is now faster than Windows Explorer itself, and archives that are not zip files finally get the same "extract to" submenu as zip. Nothing has to be rebuilt and nothing has to be reconfigured.
