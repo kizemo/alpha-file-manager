@@ -101,9 +101,56 @@
 - release 产物：`F:\soft\00selfmade\filemanager\sigma-file-manager\src-tauri\target\release\`
   与 `...\sigma-file-manager\release\`（顶层＝与官方资产逐字节一致的副本；`local-builds\`＝本地重建隔离区）
 
-## 5. 提交与发版记录
+## 5. 提交与发版记录（3.24.3，2026-11-30）
 
-（见本节末尾表格，发版完成后由收口轮回填盘上实测值）
+### 5.1 为什么必须升版本
+
+应用更新判定 `check_for_updates` 比的是**版本号**（`src-tauri\src\app_updater.rs`）⇒
+原地重发 3.24.2 的话，老用户端**不会提示更新** ⇒ 用户可见的修复必须升版本。
+用户授权「你来决定未提交改动提交与发版时机」⇒ 本轮取 **3.24.3**
+（`release-publish.mjs prepare --bump patch`）。
+
+### 5.2 提交
+
+| 提交 | 内容 | 文件数 |
+|---|---|---|
+| `912afc58` | `fix(user-reported-3-bugs): 修复快捷方式定位、大目录删除性能、非 zip 解压根菜单` | 15 |
+| `149d4353` | `release: 3.24.3（三缺陷修复 + 真机点验记录 + 交接文档）`（版本号 + `CHANGELOG.md` + `public/changelog/ch/changelog.md` + 两份 docs） | 7 |
+| `0c904e30` | `release: 同步两个子 crate 的版本号到 3.24.3` | 2 |
+
+基线 `21b49058` → HEAD `0c904e30`；`origin/main` 同为 `0c904e30`（已 push，工作树干净）。
+`package.json` / `src-tauri\Cargo.toml` / `src-tauri\Cargo.lock` 的版本 = **3.24.3**。
+
+### 5.3 产物（`npm run tauri:build` ⇒ `release-publish.mjs prepare`）
+
+| 项 | 值 |
+|---|---|
+| 主程序 `src-tauri\target\release\alpha-file-manager.exe` | 88,894,976 B @ 2026-11-30 10:41:13 |
+| 安装包 `bundle\nsis\Alpha File Manager_3.24.3_x64-setup.exe` | 46,848,793 B @ 2026-11-30 10:41:11 |
+| 安装包 sha256 | `d58dd12972f2c0d5b4e7a6609a0939d6bf511dd3ef4c2beb05eeb6fec2c84ea8` |
+
+日志：`.superpowers\sdd\release-prepare.log`（Rust release 编译 10m24s）。
+
+### 5.4 双通道发布（均已公网回读）
+
+| 通道 | 盘上/线上事实 | 回读方式 |
+|---|---|---|
+| 站点 `www.aiec.fun/alpha-file-manager/` | `version.json` = 3.24.3、`pub_date` = 2026-11-30T02:41:23Z、sha256 = `d58dd129…`；3.24.2 自动归档进 `history[]` | `release-publish.mjs verify` exit 0：源站与边缘包大小均 46,848,793（`CF-Cache-Status: MISS`），sha256 三处一致 |
+| GitHub Release `v3.24.3` | `prerelease=false`，发布于 2026-11-30T02:45:16Z，资产 `Alpha_File_Manager_3.24.3_x64-setup.exe` 46,848,793 B，digest `sha256:d58dd129…` | `gh api repos/kizemo/alpha-file-manager/releases/tags/v3.24.3` |
+
+站点上传走 `E:\办公文件\L1网站\alpha-file-manager\_upload_alpha_files.py --only …`（限定 5 个文件，
+避免全量模式重传约 1.8 GB 历史安装包）；GitHub 侧走 `release-publish.mjs github`
+（需把 `C:\Program Files\GitHub CLI` 加进 PATH；`gh` 已登录 `kizemo`）。
+
+### 5.5 台账
+
+- `release\SHA256SUMS.txt` 已追加 `d58dd129… *Alpha File Manager_3.24.3_x64-setup.exe`；
+- `release\LOCAL-BUILDS.txt` 已更新 3.24.2 本地重建行（本地 sha256 `6fd63dc0…` / 46,849,552 B）与「最近更新」行；
+- `release\` 顶层新增 `Alpha File Manager_3.24.3_x64-setup.exe`（与官方资产逐字节一致）；
+- ⚠️ `release\README.md` 的统计数字**仍是发版前的旧值**（顶层 36 个 / 合计 91 个）；
+  盘上实测为顶层 **37** 个、`release\local-builds\` **61** 个、合计 **98** 个。
+  重算脚本 `.superpowers\sdd\b70\mirror-readme-sync.mjs`（参数 `<repoRoot> <releases.json>`）**本轮未跑**。
+- `release\` 整个目录被 gitignore ⇒ 上述台账改动**只在盘上**，不进版本库。
 
 ## 6. 下一步
 
@@ -115,6 +162,11 @@
    清单目录 `docs\winget\manifests\k\`，校验脚本 `docs\winget\check-manifest.mjs`。
 4. **junction 端到端点验**、**#577/#662/#578 的界面点验**仍挂在待办里。
 5. **本地化 changelog 缺口**：`public/changelog/` 只有 `ch`（中文）跟到 3.24.3，其余 15 个语种仍停在 3.22.0。
+6. **`release\README.md` 统计数字待重算**：仍是发版前旧值（顶层 36 个 / 合计 91 个）；
+   盘上实测为顶层 **37** 个、`release\local-builds\` **61** 个、合计 **98** 个。
+   重算脚本 `.superpowers\sdd\b70\mirror-readme-sync.mjs`（参数 `<repoRoot> <releases.json>`，
+   依赖 `.superpowers\sdd\b64\mirror-check-324.mjs`）本轮**未跑**；
+   注意该目录被 gitignore ⇒ 刷新结果只在盘上，不进版本库。
 
 ## 7. 本轮工具坑（别再踩）
 
