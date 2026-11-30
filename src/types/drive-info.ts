@@ -39,3 +39,11 @@ export type MountableDevice = {
   file_system: string;
   size: number;
 };
+
+// FORK-MODIFICATION 2026-11-30：局域网共享扫描结果（后端 network_scan.rs）。
+// share 为 null 表示「仅主机」：445 存活但共享不可枚举，需手填共享名。
+export type NetworkShareEntry = {
+  host: string;
+  share: string | null;
+  remark: string | null;
+};

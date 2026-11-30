@@ -498,6 +498,7 @@ pub fn run() {
             dir_reader::unmount_drive,
             dir_reader::disconnect_drive,
             dir_reader::mount_network_share,
+            dir_reader::scan_network_shares,
             dir_size::get_dir_size,
             dir_size::get_dir_sizes_batch,
             dir_size::get_dir_size_progress,

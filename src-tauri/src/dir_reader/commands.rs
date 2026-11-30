@@ -5,6 +5,7 @@
 use super::drives;
 use super::mount;
 use super::mountable;
+use super::network_scan;
 use super::network_shares;
 use super::path_helpers;
 use super::read::{self, DirItemCountOptions, ReadDirOptions};
@@ -220,6 +221,20 @@ pub fn disconnect_drive(
 #[tauri::command]
 pub fn mount_network_share(params: NetworkShareParams) -> Result<String, String> {
     network_shares::mount_network_share(params)
+}
+
+// FORK-MODIFICATION (2026-11-30)：「添加网络驱动器」的局域网共享扫描。
+//
+// 内核（`network_scan`）是纯阻塞的：适配器枚举 + 并发 TCP 445 探测 +
+// `NetShareEnum`，整体最长约 10 秒。同步 command 会跑在 Tauri 主线程上，
+// 一慢就阻塞 tao 事件循环 ⇒ 看门狗判「窗口卡死」。所以跟其它慢命令一样
+// 走 `spawn_blocking`；命令层是唯一允许碰 `tauri::async_runtime` 的地方
+// （`cargo test --lib` 的红线，见 `dir_reader.rs` 顶部注释）。
+#[tauri::command]
+pub async fn scan_network_shares() -> Result<Vec<network_scan::NetworkShareEntry>, String> {
+    tauri::async_runtime::spawn_blocking(network_scan::scan_network_shares)
+        .await
+        .map_err(|join_error| format!("Failed to scan network shares: {join_error}"))
 }
 
 #[tauri::command]

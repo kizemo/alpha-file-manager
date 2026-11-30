@@ -18,8 +18,8 @@ import {
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import toReadableBytes from '@/utils/to-readable-bytes';
 import { usePlatformStore } from '@/stores/runtime/platform';
-import { useNetworkMountForm } from '@/modules/home/composables';
-import type { MountableDevice } from '@/types/drive-info';
+import { useNetworkMountForm, useNetworkShareScan } from '@/modules/home/composables';
+import type { MountableDevice, NetworkShareEntry } from '@/types/drive-info';
 
 type TabId = 'devices' | 'network';
 type Protocol = 'sshfs' | 'nfs' | 'smb';
@@ -69,6 +69,15 @@ const {
   markMountNameTouched,
   resetNetworkForm: resetMountForm,
 } = useNetworkMountForm();
+
+// FORK-MODIFICATION 2026-11-30：局域网共享扫描（「添加网络驱动器」点开后自动跑）。
+const {
+  networkScanEntries,
+  isNetworkScanning,
+  networkScanError,
+  hasNetworkScanRun,
+  scanNetworkShares,
+} = useNetworkShareScan();
 
 const networkOnly = computed(() => props.mode === 'network');
 
@@ -138,11 +147,19 @@ watch(() => props.open, (isOpen) => {
   if (isOpen && activeTab.value === 'devices' && !networkOnly.value) {
     scanDevices();
   }
+
+  if (isOpen && activeTab.value === 'network' && selectedProtocol.value === 'smb' && !hasNetworkScanRun.value) {
+    void scanNetworkShares();
+  }
 });
 
 watch(activeTab, (tab) => {
   if (tab === 'devices') {
     scanDevices();
+  }
+
+  if (tab === 'network' && selectedProtocol.value === 'smb' && !hasNetworkScanRun.value) {
+    void scanNetworkShares();
   }
 });
 
@@ -155,6 +172,13 @@ watchEffect(() => {
 
   if (available.length > 0 && !available.some(protocol => protocol.value === selectedProtocol.value)) {
     selectedProtocol.value = available[0].value;
+  }
+});
+
+// FORK-MODIFICATION 2026-11-30：协议被纠正到 SMB 后补触发一次扫描。
+watch(selectedProtocol, (protocol) => {
+  if (props.open && activeTab.value === 'network' && protocol === 'smb' && !hasNetworkScanRun.value) {
+    void scanNetworkShares();
   }
 });
 
@@ -197,6 +221,17 @@ async function handleMountDevice(device: MountableDevice) {
   finally {
     mountingDevicePath.value = null;
   }
+}
+
+// FORK-MODIFICATION 2026-11-30：点扫描条目 → 自动填写主机与共享名。
+function handleSelectScannedShare(entry: NetworkShareEntry) {
+  networkHost.value = entry.host;
+  networkRemotePath.value = entry.share ?? '';
+  connectionError.value = null;
+}
+
+function scannedShareLabel(entry: NetworkShareEntry) {
+  return entry.share ? `\\\\${entry.host}\\${entry.share}` : `\\\\${entry.host}`;
 }
 
 async function handleConnectNetwork() {
@@ -368,6 +403,86 @@ function handleOpenChange(isOpen: boolean) {
               @click="selectedProtocol = protocol.value"
             >
               {{ protocol.label }}
+            </button>
+          </div>
+
+          <!-- FORK-MODIFICATION 2026-11-30：SMB 局域网扫描结果，点击自动填写。 -->
+          <div
+            v-if="selectedProtocol === 'smb'"
+            class="mount-dialog__scan"
+          >
+            <div class="mount-dialog__label">
+              {{ t('networkScanLabel') }}
+            </div>
+
+            <div
+              v-if="isNetworkScanning || !hasNetworkScanRun"
+              class="mount-dialog__scanning"
+            >
+              <Loader2Icon
+                :size="16"
+                class="mount-dialog__spinner"
+              />
+
+              <span>{{ t('scanning') }}...</span>
+            </div>
+
+            <div
+              v-else-if="networkScanError"
+              class="mount-dialog__error"
+            >
+              {{ networkScanError }}
+            </div>
+
+            <div
+              v-else-if="networkScanEntries.length === 0"
+              class="mount-dialog__empty"
+            >
+              {{ t('networkScanEmpty') }}
+            </div>
+
+            <div
+              v-else
+              class="mount-dialog__list mount-dialog__scan-list"
+            >
+              <button
+                v-for="entry in networkScanEntries"
+                :key="`${entry.host}/${entry.share ?? ''}`"
+                type="button"
+                class="mount-dialog__device"
+                @click="handleSelectScannedShare(entry)"
+              >
+                <NetworkIcon
+                  :size="18"
+                  class="mount-dialog__device-icon"
+                />
+
+                <div class="mount-dialog__device-info">
+                  <div class="mount-dialog__device-name">
+                    {{ scannedShareLabel(entry) }}
+                  </div>
+
+                  <div class="mount-dialog__device-details">
+                    {{ entry.remark || entry.host }}
+                  </div>
+
+                  <div
+                    v-if="!entry.share"
+                    class="mount-dialog__device-details"
+                  >
+                    {{ t('networkScanHostOnly') }}
+                  </div>
+                </div>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              class="mount-dialog__rescan"
+              :disabled="isNetworkScanning"
+              @click="scanNetworkShares"
+            >
+              {{ t('rescan') }}
             </button>
           </div>
 
@@ -641,6 +756,17 @@ function handleOpenChange(isOpen: boolean) {
 .mount-dialog__protocol--active {
   background-color: hsl(var(--primary));
   color: hsl(var(--primary-foreground));
+}
+
+.mount-dialog__scan {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mount-dialog__scan-list {
+  max-height: 220px;
+  overflow-y: auto;
 }
 
 .mount-dialog__form {
