@@ -83,3 +83,8 @@ graphify-out/
 
 # relay runtime residue (stale lock markers)
 docs/relay/.relay.lock.stale.*
+
+# --- Debug fixture archive (added 2026-11-30) ---
+# afm-* acceptance fixtures moved out of C:\Users\Duanyi per user directive:
+# disposable test data, kept in-project for easy cleanup, never committed.
+/fixtures-archive/
