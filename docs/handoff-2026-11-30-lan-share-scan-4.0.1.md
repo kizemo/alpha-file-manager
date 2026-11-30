@@ -288,3 +288,197 @@
 mavis-trash 执行完毕（22 项全部在回收站、可恢复，见 §7）；handoff 回填完毕并 commit + push。
 工作树仅剩另一会话的 relay 改动，由其属主会话处置。
 新会话若要继续本项目：先读 AGENTS.md 家规 + 本文档，再按本仓库 docs/ 台账判断待办。
+
+## 9. 局域网扫描结果显示「计算机名称」（2026-12-01，本轮新增）
+
+### 9.1 背景与目标
+
+用户反馈：「添加网络驱动器」对话框扫描局域网之后，IP 地址**下面写死一行「仅主机」**，
+看不出对方机器叫什么。要求改成：
+
+- IP 下面显示**计算机名称**；
+- 该主机有共享时显示**计算机名称\目录名**。
+
+目标：只改扫描结果的**呈现**，不动已验证的挂载路径（自动填写仍用 IP）。
+
+### 9.2 取名通道：实测裁决（探针脚本在 `.superpowers/sdd/`）
+
+| 通道 | 实测结果 | 裁决 |
+|---|---|---|
+| NBNS / UDP 137 | 本环境被中间设备拦截：任何 IP（含死地址）都只回 2 字节，长度正好等于请求长度；`nbtstat -A` 报 Host not found | **不用** |
+| RPC `NetServerGetInfo` | 本机返回 IP 字符串，网关 ERR53 | **不用** |
+| DNS PTR 反查 | `192.168.1.8` → `DUNYI-PC.zenico.com`，首标签即计算机名 | **用这个**（远端主机） |
+| `GetComputerNameExW(ComputerNameNetBIOS)` | 本机恒可得 `DUNYI-PC` | **用这个**（本机 IP 命中时） |
+
+环境事实（盘上/实跑）：本机 IPv4 `192.168.1.8/24`，DNS 服务器 `116.228.111.118`，
+连接专用 DNS 后缀 `zenico.com`，计算机名 `DUNYI-PC`。
+`Resolve-DnsName -Type PTR 8.1.168.192.in-addr.arpa` → `DUNYI-PC.zenico.com`（TTL 1200）。
+
+### 9.3 实现
+
+**后端（新增 1 个文件 + 改 2 个文件）**
+
+- 新增 `src-tauri/src/dir_reader/host_name.rs`：
+  - `first_label()` 取 PTR 首标签并过滤不像计算机名的值（空 / >15 字符 / 含非法字符 / 纯数字，
+    例如把 IP 写成横线的伪记录 `8-1-168-192`）；
+  - `platform` 模块自声明 Win32 FFI：`DnsQuery_A` / `DnsFree`（`link = "dnsapi"`）、
+    `GetComputerNameExW` / `GetComputerNameW`（`link = "kernel32"`）；
+  - `DNS_PTR_DATA` / `DnsRecordData`（union，24 字节）/ `DNS_RECORD_A`（`Data` 在偏移 32）
+    全部 `#[repr(C)]` 自定义布局；
+  - `resolve_host_names(hosts, local_ips)`：每主机一线程 + `mpsc::channel` + **3 秒全局截止**，
+    本机 IP 走 `GetComputerNameExW`，其余走 `<反序 IP>.in-addr.arpa` 的 PTR。
+- `src-tauri/src/dir_reader.rs`：加 `mod host_name;`。
+- `src-tauri/src/dir_reader/network_scan.rs`：`NetworkShareEntry` 加 `pub host_name: Option<String>`；
+  `scan_network_shares()` 收集 `local_ips`，在既有的 `probe_hosts` 之后**独立一遍**并行取名
+  （不动已验证的扫描流程与并行度），再回填到该 IP 的所有条目。
+- **未改 `Cargo.toml`**：自声明 FFI ⇒ 零新增 crate 依赖、零新 windows feature。
+
+**前端（2 个文件）**
+
+- `src/types/drive-info.ts`：`NetworkShareEntry` 加 `host_name: string | null`。
+- `src/modules/home/components/mount-dialog.vue`：
+  - **删除**原来那行「仅主机」的渲染；
+  - 新增 `scannedShareNameLabel(entry)`：有名字时返回 `名称\共享名`（有共享）或 `名称`（无共享），
+    取不到名字返回空串 ⇒ 该行 `v-if` 不渲染，**不再退化成「仅主机」**；
+  - 既有 `scannedShareLabel`（标题 `\\IP\share`）与 `handleSelectScannedShare`（自动填 IP + 共享名）
+    **保持不变**。
+- 呈现顺序：标题 `\\IP\share` → IP 行 → 名称行 → 备注行。
+- i18n：`networkScanHostOnly` 键**保留但代码不再引用**（17 个语言包里的定义不动，
+  避免 `sync-i18n` 漂移）。
+
+### 9.4 门禁结果【已验证：盘上回读】
+
+| 门禁 | 命令 | 结果 | 日志 |
+|---|---|---|---|
+| 前端全量 | `npm run check` | **PASS**，364 test files / 3934 tests passed，exit 0 | `.superpowers/sdd/npm-check.txt` |
+| 后端全量 | `cargo test --lib --offline` | **1878 passed; 1 failed; 6 ignored**（唯一失败见 9.5-⑤，属既有环境性问题，与本轮改动无关） | `.superpowers/sdd/test-host-name.log.full` |
+| 取名探针 | `cargo test --lib host_name -- --nocapture --include-ignored` | **4 passed; 0 failed** | `.superpowers/sdd/test-host-name.log.probe` |
+
+探针输出（好样本/坏样本各跑一次，判据有鉴别力）：
+
+```
+LOCAL_COMPUTER_NAME=DUNYI-PC
+LOCAL_IP=Some(3232235784)                      # 192.168.1.8
+GOOD_SAMPLE_PTR=Some("DUNYI-PC.zenico.com")    # 好样本：本机 IP，局域网 DNS 有 PTR
+BAD_SAMPLE_PTR=None                            # 坏样本：192.168.1.250，无 PTR
+```
+
+独立 C# 交叉验证（6 参正确原型）：`.superpowers/sdd/lan-dns-probe4.ps1`
+→ `STATUS=0` / `REC type=12 len=8 name=8.1.168.192.in-addr.arpa. data=DUNYI-PC.zenico.com`。
+
+**门禁顺带修复（单独一笔 chore commit）**：`eslint.config.ts` 与 `vitest.config.ts` 的忽略名单补
+`fixtures-archive/**`。该目录有 9.5 万个归档夹具文件，把 eslint 灌成 208 个错误、vitest 假红；
+与 `_acceptance/**`、`.superpowers/**` 属同一类漏项（`AGENTS.md` §2.9 已有先例）。
+
+### 9.5 本轮工具坑（新会话必读）
+
+① **`DnsQuery_A` 原型必须照抄 SDK，不能照抄 `DnsQueryEx`。**
+   `Windows Kits\10\Include\10.0.26100.0\um\windns.h` 里的真实原型是
+
+   ```c
+   DNS_STATUS WINAPI DnsQuery_A(PCSTR pszName, WORD wType, DWORD Options,
+                                PVOID pExtra, PDNS_RECORD *ppQueryResults, PVOID *pReserved);
+   ```
+
+   第三个参数是 **`DWORD` 标志位**，**不是** `DNS_QUERY_OPTIONS*` 指针
+   （`DNS_QUERY_OPTIONS` 是 `DnsQueryEx` 的参数）。按 `DnsQueryEx` 的原型声明 ⇒ 指针被当成
+   标志位 ⇒ 查询静默失败、PTR 全落空（`GOOD_SAMPLE_PTR=None`）。照抄 `windns.h` 后一次命中。
+   另外 `windows` crate 0.58 把 `DNS_QUERY_OPTIONS` 生成为 `pub struct DNS_QUERY_OPTIONS(pub u32)`
+   的 flags 类型、crate 里根本没有 `DNS_QUERY_OPTIONS_FLAGS` ⇒ **crate 绑定也不能用**，
+   必须自声明 FFI（本文件因此不含任何 `DNS_QUERY_OPTIONS` 结构体）。
+
+② **`COMPUTER_NAME_NETBIOS = 0`，不是 2。** `windef.h` 的 `COMPUTER_NAME_FORMAT` 枚举从 0 开始：
+   0=NetBIOS、1=DnsHostname、2=**DnsDomain**（取到的是域名，不是计算机名）。
+
+③ **`network_scan.rs` 的实现代码在**内联 `platform` 模块**里。**
+   所以 `super` = `network_scan`（没有 `host_name`），`super::super` = `dir_reader`。
+   旧代码的 `super::super::host_name` 是**巧合正确**，改成 `super::host_name` 会报
+   `E0433: could not find host_name in super`。正确写法用绝对路径：
+   `crate::dir_reader::host_name::resolve_host_names(...)`。
+
+④ **`cargo` 不在 PATH**，且 MSVC 环境要 `vcvars64.bat`。可复用脚本：
+   `.superpowers\sdd\test-host-name.cmd`（测试+探针）、`.superpowers\sdd\build-fb4.cmd`（release 打包），
+   两者都 **纯 ASCII**（`cmd.exe` 按系统 ANSI 码页读 `.cmd`）。
+
+⑤ **`terminal::custom::tests::finds_a_program_on_path_and_rejects_an_unknown_name` 在本机稳定失败**，
+   属**既有环境性问题，与本轮改动无关**（本轮没碰 `src/terminal/`）：
+   它靠 `where cmd` 找程序，而本机 `where.exe` 启动就要 1.25 s（冷启动 + 杀软扫描），
+   超过 `COMMAND_LOOKUP_TIMEOUT = 2 s` ⇒ 判失败。**单独只跑这 7 个用例也失败**（耗时 2.03 s），
+   可排除并行负载因素。若要修，需放宽超时或改成不 spawn 的 PATH 扫描 —— **未做**，属另一件事。
+
+⑥ **等日志必须判新鲜度。** 本轮两次读到上一轮的旧日志（`test-host-name.log.probe` 里的
+   `GOOD_SAMPLE_PTR=None` 是旧内容）—— 等待条件要加 `LastWriteTime > 启动时刻`，
+   否则会把「旧失败」当「新结果」。
+
+⑦ **打包前必须杀 `*\target\release\*` 的 alpha-file-manager 实例**，否则 exe 被锁、`tauri build` 失败。
+   验收脚本 `verify-lan-hostname.ps1` 自带这一步。
+
+⑧ **`DnsFree` 之后不能再用记录指针**；`DNS_RECORD` 链要靠 `pNext` 自己走
+   （`DNS_QUERY_STANDARD` 下 CNAME 链会整链返回，本实现按 `wType == PTR` 取第一条命中）。
+
+### 9.6 真机点验【已验证：盘上回读】
+
+**打包**（只用 `tauri build` 的打包产物，不用 `tauri dev`）：
+`cmd.exe /c "F:\soft\00selfmade\filemanager\sigma-file-manager\.superpowers\sdd\build-fb4.cmd"`
+→ 日志 `.superpowers\sdd\build-fb4.log`，关键行 `Finished \`release\` profile [optimized] target(s) in 7m 13s`。
+
+| 产物 | 路径 | 大小 / 时间 |
+|---|---|---|
+| 可执行文件 | `src-tauri\target\release\alpha-file-manager.exe` | 89,139,200 B，mtime 2026-11-30 18:51:39 |
+| NSIS 安装包 | `src-tauri\target\release\bundle\nsis\Alpha File Manager_4.0.1_x64-setup.exe` | 44.83 MiB |
+
+**验收脚本**：`.superpowers\sdd\verify-lan-hostname.ps1`（UIA dump + 真鼠标点击）。
+两点与 4.0.1 不同：① 点「添加网络驱动器」最多重试 **15** 次——WebView2 冷启动慢，10 s 时按钮还没进 UIA 树；
+② 扫描后额外等待 10 s 再 dump。
+
+**判据（以 UIA 文本为准，截图仅旁证）**，日志 `.superpowers\sdd\accept-lan-hostname.log`：
+
+```
+"name":  "\\\\172.17.160.1\\AFMLanTest 172.17.160.1 DUNYI-PC\\AFMLanTest",
+"name":  "\\\\192.168.1.8\\AFMLanTest 192.168.1.8 DUNYI-PC\\AFMLanTest",
+HAS_IP=True
+HAS_SHARE=True
+HAS_HOST_NAME=True
+HAS_HOST_NAME_PLUS_SHARE=True
+HAS_OLD_HOST_ONLY_LABEL=False
+VERDICT=PASS
+```
+
+即：标题仍是 `\\IP\share`，IP 行下面不再是「仅主机」，而是 `DUNYI-PC` / `DUNYI-PC\AFMLanTest`。
+**证据文件**：`reports\afm-lan-hostname-state.json`（完整 UIA dump，命中在第 2635 / 2663 行）、
+`reports\afm-lan-hostname-scan.png`。验收用的 alpha-file-manager 实例已杀（pid 487204，路径在 `*\target\release\*`）。
+
+### 9.7 夹具归档与提交收尾
+
+**夹具归档**：源 `C:\Users\Duanyi\afm-lan-fixture\probe.txt`（23 B）→ 归档
+`fixtures-archive\afm-lan-fixture\probe.txt`（23 B），SHA256 两边一致
+（`43AD97C272E4E21D82B8F3C2A1E07EF3758E00734B0CC883F5028F6815416B8F`）。
+归档目录里上一轮留下的 `fixture.txt`（39 B）原样保留、未动。
+（`fixtures-archive/**` 已被 gitignore 且已加进 eslint/vitest 忽略名单，归档内容不进版本库。）
+
+**提交结构**：三笔，`git add` 只点本任务文件；工作树里另一会话的 relay 未提交改动
+（`AGENTS.md`、`docs/relay/**`、`docs/AGENT-RELAY.md`、`docs/RELAY-ADAPTATION.md`、`docs/RELAY-SOP.md`、
+`_notes-4.0.1.md`、`_releases-4.0.1.json`、`docs/plan-relay.md`）**一律不碰、不提交、不丢弃**。
+
+| 笔次 | 文件 | 说明 |
+|---|---|---|
+| feat | `src-tauri/src/dir_reader/host_name.rs`（新增）、`src-tauri/src/dir_reader/network_scan.rs`、`src-tauri/src/dir_reader.rs`、`src/modules/home/components/mount-dialog.vue`、`src/types/drive-info.ts` | 功能本体；零新增 crate，`Cargo.toml` 未改 |
+| chore | `eslint.config.ts`、`vitest.config.ts` | 忽略名单补 `fixtures-archive/**` |
+| docs | `docs/handoff-2026-11-30-lan-share-scan-4.0.1.md`、`reports/afm-lan-hostname-state.json`、`reports/afm-lan-hostname-scan.png` | §9.1–§9.8 + 真机证据 |
+
+### 9.8 下一步（待用户拍板 / 下一会话可接手）
+
+① **夹具删源（需用户批准后才做）**：`net share AFMLanTest /delete` 删共享，
+再用 `mavis-trash.cmd -- "C:\Users\Duanyi\afm-lan-fixture"` 删源目录（可恢复删除只有这一条路）。
+归档已完成并校验哈希，删源不丢证据。
+
+② **是否发 4.0.2（需用户拍板）**：本轮改动落在 4.0.1 之上、**尚未发版**。
+版本号同步 + CHANGELOG + 公网发布属对外动作，未获批准不做。
+
+③ **`terminal::custom` 那条既有失败可另开一件事**：本机 `where.exe` 启动 1.25 s > `COMMAND_LOOKUP_TIMEOUT = 2 s`，
+修法是放宽超时或改成不 spawn 的 PATH 扫描。与本功能无关，本轮越界未动。
+
+④ **已知边界（不是 bug，是取舍）**：主机名依赖 DNS PTR 记录。无 PTR 的主机**不显示名称行**
+（不再回退显示「仅主机」）；本机 IP 走 `GetComputerNameExW` 恒可得名。
+若后续要求「取不到名字时也显示点什么」，需要另定文案并同步 i18n 键。
+
