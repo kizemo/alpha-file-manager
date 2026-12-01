@@ -28,6 +28,10 @@ export interface UserDirectory {
   path: string;
 }
 
+// FORK-CONSISTENCY（2026-12-01）：`src/utils/personal-directories.ts` 与本文件的
+// `directoryDefinitions` / `initDefaultPaths` 是同一套个人文件夹口径的两个入口 ——
+// 本文件服务「主页」面板，后者服务导航器「位置」页的个人文件分区。
+// 改动这里的定义清单、图标名或路径解析方式时，必须同步另一处。
 interface UserDirectoryDefinition {
   name: string;
   titleKey: string;

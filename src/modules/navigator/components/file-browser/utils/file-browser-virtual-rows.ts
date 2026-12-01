@@ -31,7 +31,9 @@ export type FileBrowserSectionKey
     | 'drives'
     | 'devices'
     | 'netdisk'
-    | 'remote';
+    | 'remote'
+    // FORK-MODIFICATION（2026-12-01，用户需求）：「位置」页底部的「个人文件」分区。
+    | 'personal';
 export type FileBrowserSectionVariant = 'dir' | 'image' | 'video' | 'other';
 
 export type FileBrowserGridSectionKey = FileBrowserSectionKey;
@@ -118,6 +120,8 @@ const GRID_SECTION_STICKY_INDEXES: Record<FileBrowserGridSectionKey, number> = {
   devices: 15,
   netdisk: 16,
   remote: 17,
+  // FORK-MODIFICATION（2026-12-01，用户需求）：新增「个人文件」分区，位于远程控制之下，层级顺延。
+  personal: 18,
 };
 
 const ROW_KIND_LIST_ENTRY = 0;
@@ -322,6 +326,14 @@ function createSectionBuilders(
         key: 'remote',
         variant: 'dir',
         entries: locationGroups.remote,
+        entryHeight: metrics.gridDirEntryHeight,
+      },
+      // FORK-MODIFICATION（2026-12-01，用户需求）：「个人文件」分区（桌面 / 文档 / 下载 /
+      // 图片 / 视频 / 音乐）。条目路径是真实磁盘路径，双击直接进该文件夹。
+      {
+        key: 'personal',
+        variant: 'dir',
+        entries: locationGroups.personal,
         entryHeight: metrics.gridDirEntryHeight,
       },
     ];

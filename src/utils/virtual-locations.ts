@@ -30,6 +30,11 @@ import {
   WSL_HOST_VIRTUAL_PATH,
 } from '@/utils/virtual-path-constants';
 import { createDriveEntryMetadata } from '@/utils/drive-icon';
+// FORK-MODIFICATION（2026-12-01，用户需求）：「位置」页的个人文件分区。
+import {
+  getCachedPersonalLocationEntries,
+  refreshPersonalLocationEntries,
+} from '@/utils/personal-directories';
 import { getRemoteLocationRefs } from '@/utils/remote-location-refs';
 import { isNetdiskProtocol } from '@/types/remote';
 
@@ -223,18 +228,20 @@ function getShellDeviceEntries(): DirEntry[] {
 }
 
 /**
- * `remoteEntries` / `deviceEntries` 做成**默认参数**，是为了让所有调用方口径一致。
+ * `remoteEntries` / `deviceEntries` / `personalEntries` 做成**默认参数**，
+ * 是为了让所有调用方口径一致。
  *
  * 位置页的条目由三处生成：`readLocationsDirectory`（真正读目录）、
  * `buildVirtualDirectoryFromDrives`（盘符变化时重建）、
  * `getLocationsDriveListDisplaySignature`（与当前目录比较判是否刷新）。
- * 只要有一处不带远程条目或设备条目，`use-file-browser-navigation.ts` 里的签名比较
+ * 只要有一处不带远程条目、设备条目或个人文件夹条目，`use-file-browser-navigation.ts` 的签名比较
  * 就永远不相等，盘符每变化一次都会多触发一次 `silentRefresh`。默认参数把这条路堵死。
  */
 export function buildLocationsDirectoryFromDrives(
   drives: DriveInfo[],
   remoteEntries: DirEntry[] = getRemoteLocationEntries(),
   deviceEntries: DirEntry[] = getShellDeviceEntries(),
+  personalEntries: DirEntry[] = getCachedPersonalLocationEntries(),
 ): DirContents {
   const entries = [
     ...drives.map((drive) => {
@@ -247,6 +254,7 @@ export function buildLocationsDirectoryFromDrives(
     }),
     ...deviceEntries,
     ...remoteEntries,
+    ...personalEntries,
   ];
   const directoryCount = entries.length;
 
@@ -296,15 +304,17 @@ export async function readLocationsDirectory(): Promise<DirContents> {
   // 设备清单失败时 `fetchShellDevices` 自己兜住（清空缓存并返回空数组），
   // 这里再兜一层，保证「位置」页永远只受盘符影响 —— 后端还没实现 `get_shell_devices`
   // 或设备枚举报错时，页面照常显示盘符，而不是整个打不开。
-  const [drives, devices] = await Promise.all([
+  const [drives, devices, personalEntries] = await Promise.all([
     invoke<DriveInfo[]>('get_system_drives'),
     fetchShellDevices().catch(() => []),
+    refreshPersonalLocationEntries(),
   ]);
 
   return buildLocationsDirectoryFromDrives(
     drives,
     undefined,
     devices.map(shellDeviceInfoToDirEntry),
+    personalEntries,
   );
 }
 

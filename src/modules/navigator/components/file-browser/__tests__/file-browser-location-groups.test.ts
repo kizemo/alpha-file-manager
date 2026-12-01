@@ -197,3 +197,69 @@ describe('file browser location groups', () => {
     });
   });
 });
+
+// FORK-MODIFICATION（2026-12-01，任务③）：「个人文件」分区必须落 personal 组、排在 remote 之后。
+describe('personal files location group', () => {
+  it('routes personal entries into groups.personal', () => {
+    const groups = groupFileBrowserLocationEntries([
+      createEntry('Local Disk (C:)', 'drives'),
+      createEntry('速豹堂', 'remote'),
+      createEntry('桌面', 'personal'),
+      createEntry('文档', 'personal'),
+    ]);
+
+    expect(groups.personal.map(entry => entry.name)).toEqual(['桌面', '文档']);
+    expect(groups.drives.map(entry => entry.name)).toEqual(['Local Disk (C:)']);
+    expect(groups.remote.map(entry => entry.name)).toEqual(['速豹堂']);
+  });
+
+  it('orders personal after remote in both views', () => {
+    const entries = [
+      createEntry('桌面', 'personal'),
+      createEntry('速豹堂', 'remote'),
+      createEntry('百度网盘', 'netdisk'),
+      createEntry('手机', 'devices'),
+      createEntry('Local Disk (C:)', 'drives'),
+    ];
+    const expected = ['Local Disk (C:)', '手机', '百度网盘', '速豹堂', '桌面'];
+
+    expect(getFileBrowserSectionEntryOrder(entries).map(entry => entry.name)).toEqual(expected);
+    expect(getFileBrowserVisualEntryOrder(entries, 'list').map(entry => entry.name)).toEqual(expected);
+  });
+
+  it('builds a personal section after remote in the grid view', () => {
+    const model = createFileBrowserVirtualRowModel({
+      entries: [
+        createEntry('Local Disk (C:)', 'drives'),
+        createEntry('速豹堂', 'remote'),
+        createEntry('桌面', 'personal'),
+        createEntry('文档', 'personal'),
+      ],
+      layout: 'grid',
+      columnCount: 1,
+      gridGap: 8,
+      thumbnailSize: 'medium',
+    });
+
+    expect(model.sections.map(section => section.key)).toEqual(['drives', 'remote', 'personal']);
+    // 三个分区 → 三个段头行；四个条目各一行（columnCount = 1）。
+    expect(model.rowCount).toBe(7);
+  });
+
+  it('renders no section header when only the personal group exists', () => {
+    const model = createFileBrowserVirtualRowModel({
+      entries: [
+        createEntry('桌面', 'personal'),
+        createEntry('文档', 'personal'),
+      ],
+      layout: 'grid',
+      columnCount: 1,
+      gridGap: 8,
+      thumbnailSize: 'medium',
+    });
+
+    expect(model.sections).toHaveLength(1);
+    expect(model.sections[0]?.headerRowIndex).toBe(-1);
+    expect(model.rowCount).toBe(2);
+  });
+});
