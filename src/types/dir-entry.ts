@@ -40,11 +40,12 @@ export type ExtendedVirtualEntry = {
  * - `devices`：shell 设备（手机 / MTP 便携设备，批次 23）—— 它们不是卷
  * - `netdisk`：网盘连接（当前是百度网盘）
  * - `remote`：远程服务器连接（FTP / FTPS / SFTP）
+ * - `personal`：个人文件夹（桌面 / 文档 / 下载 / 图片 / 视频 / 音乐，2026-12-01 需求）
  *
  * 其它目录的条目一律**不带**这个标记。判据是「条目有没有带标记」，
  * 不是「路径长得像不像」—— 后者会让任何普通目录都被误判成位置页。
  */
-export type LocationGroup = 'drives' | 'devices' | 'netdisk' | 'remote';
+export type LocationGroup = 'drives' | 'devices' | 'netdisk' | 'remote' | 'personal';
 
 export type DirEntry = {
   name: string;

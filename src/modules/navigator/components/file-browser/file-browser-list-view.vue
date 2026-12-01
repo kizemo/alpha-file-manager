@@ -19,6 +19,8 @@ import {
   ServerIcon,
   // FORK-MODIFICATION（2026-11-19，批次 23）：设备分区（手机 / MTP）。
   SmartphoneIcon,
+  // FORK-MODIFICATION（2026-12-01，用户需求）：「个人文件」分区图标，与网格视图同源。
+  HomeIcon,
 } from '@lucide/vue';
 import type { DirEntry } from '@/types/dir-entry';
 import { formatBytes } from './utils';
@@ -556,6 +558,9 @@ function getSectionLabel(sectionKey: FileBrowserSectionKey): string {
       return t('settings.remote.nav.netdisk');
     case 'remote':
       return t('settings.remote.nav.remoteSection');
+    // FORK-MODIFICATION（2026-12-01，用户需求）：「个人文件」分区，排在远程控制之后。
+    case 'personal':
+      return t('fileBrowser.personalFiles');
   }
 }
 
@@ -571,6 +576,7 @@ const SECTION_ICONS = {
   devices: SmartphoneIcon,
   netdisk: CloudIcon,
   remote: ServerIcon,
+  personal: HomeIcon,
 } as const;
 
 function getSectionIcon(sectionKey: FileBrowserSectionKey) {
