@@ -1,6 +1,6 @@
 {
   "name": "sigma-file-manager",
-  "version": "4.0.2",
+  "version": "4.0.3",
   "license": "GPL-3.0-or-later",
   "author": {
     "name": "kizemo",
@@ -31,7 +31,7 @@
     "test:unit": "node ./scripts/vitest-run.mjs",
     "test:unit:run": "node ./scripts/vitest-run.mjs run",
     "build-only": "vite build",
-    "check": "run-s ts lint:check test:unit:run verify-changelog verify:sandbox",
+    "check": "run-s ts lint:check test:unit:run verify-changelog verify:readme verify:sandbox",
     "check:win": "run-s ts lint:check test:unit:run test:e2e:webdriver verify:sandbox",
     "ts": "vue-tsc --build",
     "lint:eslint": "eslint . --fix",
@@ -43,6 +43,7 @@
     "tauri": "tauri",
     "sync-version": "node ./scripts/sync-version.js",
     "verify-changelog": "node ./scripts/verify-changelog.mjs",
+    "verify:readme": "node ./scripts/verify-readme-language.mjs",
     "check:winget": "node ./docs/winget/check-manifest.mjs",
     "tauri:dev": "npm run sync-version && tauri dev",
     "tauri:dev:webkit-igpu": "npm run sync-version && env WEBKIT_DISABLE_COMPOSITING_MODE=1 tauri dev",

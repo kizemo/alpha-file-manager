@@ -165,6 +165,62 @@ Adding a netdisk here has none of that:
 
 ---
 
+## ⚖️ Alpha File Manager vs Sigma File Manager vs Windows Explorer
+
+Three different tools, three different jobs. Here is the honest version of how
+they compare.
+
+| | | Alpha File Manager | Sigma File Manager | Windows Explorer |
+|---|---|---|---|---|
+| 🖥️ | **Where it runs** | Windows + Linux | Windows + Linux | Windows only |
+| 🌲 | **Folder tree in the left sidebar** | ✅ a permanent tree that follows the pane you are in — and becomes the remote tree | ➖ none | ✅ in the navigation pane |
+| ⭐ | **Getting to the folders you use daily** | ✅ favourites grouped by category and editable — adding one asks which category it belongs to, so your working set is one click away | ➖ no categories, and adding one never asks | ➖ pinned to Quick access, no categories |
+| ⚡ | **File dialogs in other apps** | ✅ **Focus Sync** — every dialog opens in the folder you are browsing | ➖ | ❌ |
+| 🤖 | **Driven by an AI assistant** | ✅ built-in MCP server, one-click setup for six assistants | ❌ | ❌ |
+| 🔐 | **Remote servers** | ✅ SFTP · FTP · FTPS, host keys and certificates pinned | ❌ | ➖ SMB / WebDAV / OneDrive, and no SFTP at all |
+| ☁️ | **Netdisks (cloud drives)** | ✅ **Baidu Netdisk, Quark Netdisk, Aliyun Drive and OneDrive** — add them in the app, sign in (inside the app, or in your browser for OneDrive), and browse them like any remote connection; **Google Drive and other mainstream netdisks are on the way** | ❌ | ➖ OneDrive only |
+| 📤 | **Working on remote files** | ✅ upload, download, delete, set permissions | ❌ | ➖ shares only |
+| ↔️ | **Two panes, used together** | ✅ **swap them with one button**, and a **synchronized browsing** toggle right beside it — enter a folder and the other pane follows, going up a level takes it along too | ➖ **no pane swap**; linked browsing exists but is a buried option in the navigator menu | ➖ tabs, not panes |
+| 🔍 | **Comparing two folders** | ✅ recursively, with the criteria serious tools use — and an explicit "direction undecided" state instead of guessing which side is newer | ➖ | ➖ compares by size and date only, and the choice is buried |
+| 🧠 | **Batch rename** | ✅ find-and-replace, case conversion, templates and numbering — with a live preview, conflicts blocked instead of silently overwriting, and undo | ❌ not in Sigma at all | ✅ find-and-replace, with a preview |
+| 🔓 | **A file that will not delete** | ✅ the right-click menu lists the programs holding it, and *Delete anyway* removes it anyway — clearing the read-only flag, marking it for deletion, or falling back to deletion at the next restart | ➖ | ❌ |
+| 🫳 | **Dragging a file into another program** | ✅ **hold the file and drag** it into WeChat, DingTalk or a browser — the window you are dragging out of stays in the background | ➖ | ✅ |
+| 👁️ | **The program you drag over comes to the front** | ✅ the window under the pointer is brought forward while you carry the file, so you can see where it will land | ➖ | ➖ a Windows drag never raises the window under the pointer |
+| ⌨️ | **Keyboard range selection** | ✅ **Shift + arrow key** extends the selection from the anchor you started at | ➖ | ✅ Shift + arrow key extends the selection too |
+| 📊 | **Which columns to show** | ✅ chosen per location — the drives page drops the columns that have nothing to say | ➖ one set for every folder | ➖ one set for every folder |
+| 💾 | **How full a drive is** | ✅ filled on the card, plus a Free space column | ➖ | ✅ |
+| 🖼️ | **Thumbnail size** | ✅ four sizes | ➖ | ➖ the system size |
+| 🌐 | **Mapping a network drive** | ✅ from the sidebar, with a drive letter you pick | ➖ | ✅ |
+| 🎨 | **Background effects can blend** | ✅ the full set of Photoshop layer modes, with your own fill colour | ➖ | ❌ |
+
+✅ has it · ➖ not part of that project · ❌ cannot
+
+> **Netdisks are a growing surface, and we will keep working on them.** What
+> works today is Baidu Netdisk, Quark Netdisk and Aliyun Drive — add one in the
+> app, sign in inside it, and browse it like a remote connection; listings,
+> uploads and downloads all reach the drive itself, and Aliyun Drive also
+> creates folders, deletes files and renames them. Google Drive and the other
+> mainstream netdisks will be plugged into the very same machinery: one
+> connection in the sidebar, and the tree, the listings and the transfers
+> follow it.
+
+> **If you want the file manager that is part of Windows** — with the shell
+> extensions, the codecs, the network shares, the EFS encryption and the "it
+> works with everything" factor — use Explorer. No third-party file manager
+> replaces that, and we are not going to pretend otherwise.
+>
+> **If you want one window in which a local disk and a remote server sit side by
+> side**, with an assistant able to read your drives over a standard interface
+> and a tree that follows you into either of them — that is what Alpha File
+> Manager is. Explorer ships no SFTP client at all, and no way to let an
+> assistant see your files without a third-party bridge.
+>
+> **Sigma File Manager** is the base application we build on. Take it if you
+> want the upstream project itself, its own release cadence and its community.
+> Alpha File Manager is an independent fork of it and tracks upstream.
+
+---
+
 ## 📸 Screenshots
 
 | | |
@@ -195,7 +251,7 @@ Adding a netdisk here has none of that:
 | 🖊️ | **The sidebar's quick access list has a pencil button** — hovering the list shows a pencil that opens the favourite-edit dialog with title, path and category; the *Edit favourite* entry on the dashboard opens the same dialog |
 | 💾 | **Settings can be exported and imported** — the settings page writes your settings, your favourites, your remote connections and your cloud-storage connections into one file, and reads them back. Credentials are never written into that file, and a connection that comes back without one is marked, so you know which ones to sign in again |
 | 🔤 | **A Chinese word inside a name is found now** — searching for part of a Chinese name used to come back empty, because a whole run of characters was treated as one term. The substring is matched now, and a hit like that is no longer pushed out of the candidate pool before the result list is cut |
-| 🔍 | **A search term with punctuation in it works now** — `使用心得+关键词` used to find nothing, because the query was compared with the split-up terms of the name; it is compared with the whole name now. A query that cannot be turned into a valid search is reported as such instead of quietly turning into a broader one |
+| 🔍 | **A search term with punctuation in it works now** — `notes+keyword` used to find nothing, because the query was compared with the split-up terms of the name; it is compared with the whole name now. A query that cannot be turned into a valid search is reported as such instead of quietly turning into a broader one |
 | ☁️ | **Netdisk hits keep their share of the result window** — when a netdisk file and a file of your own score the same, the window no longer fills up with the hits of one single connection: a share is reserved for netdisks, and it rotates between the connections |
 | 📇 | **Every netdisk gets its own share of the search index** — each netdisk may hold 20,000 indexed entries and the total grows with the number of connections, so adding a second netdisk is no longer starved by the first |
 | 🧭 | **Searching inside a netdisk folder now says so** — the folder scope of a netdisk path used to answer with an empty list; it now tells you that this route only walks local disks, and points you at the global index |
@@ -341,62 +397,6 @@ Adding a netdisk here has none of that:
 | 🔤 | **Three font sizes** — *Default*, *Large* and *Extra large*, each a fixed step of 0, 2 and 4 pixels on top of the current size, with the line heights and the properties panel following along |
 | 📄 | **The settings page has an *About* page** — the logo, the name, the version that is running, and links out to the changelog, the project page, the commits and the issue tracker |
 | ↕️ | **Favourites can be put in order** — drag the categories and the favourites in them into place, and the order is kept between restarts |
-
----
-
-## ⚖️ Alpha File Manager vs Sigma File Manager vs Windows Explorer
-
-Three different tools, three different jobs. Here is the honest version of how
-they compare.
-
-| | | Alpha File Manager | Sigma File Manager | Windows Explorer |
-|---|---|---|---|---|
-| 🖥️ | **Where it runs** | Windows + Linux | Windows + Linux | Windows only |
-| 🌲 | **Folder tree in the left sidebar** | ✅ a permanent tree that follows the pane you are in — and becomes the remote tree | ➖ none | ✅ in the navigation pane |
-| ⭐ | **Getting to the folders you use daily** | ✅ favourites grouped by category and editable — adding one asks which category it belongs to, so your working set is one click away | ➖ no categories, and adding one never asks | ➖ pinned to Quick access, no categories |
-| ⚡ | **File dialogs in other apps** | ✅ **Focus Sync** — every dialog opens in the folder you are browsing | ➖ | ❌ |
-| 🤖 | **Driven by an AI assistant** | ✅ built-in MCP server, one-click setup for six assistants | ❌ | ❌ |
-| 🔐 | **Remote servers** | ✅ SFTP · FTP · FTPS, host keys and certificates pinned | ❌ | ➖ SMB / WebDAV / OneDrive, and no SFTP at all |
-| ☁️ | **Netdisks (cloud drives)** | ✅ **Baidu Netdisk, Quark Netdisk, Aliyun Drive and OneDrive** — add them in the app, sign in (inside the app, or in your browser for OneDrive), and browse them like any remote connection; **Google Drive and other mainstream netdisks are on the way** | ❌ | ➖ OneDrive only |
-| 📤 | **Working on remote files** | ✅ upload, download, delete, set permissions | ❌ | ➖ shares only |
-| ↔️ | **Two panes, used together** | ✅ **swap them with one button**, and a **synchronized browsing** toggle right beside it — enter a folder and the other pane follows, going up a level takes it along too | ➖ **no pane swap**; linked browsing exists but is a buried option in the navigator menu | ➖ tabs, not panes |
-| 🔍 | **Comparing two folders** | ✅ recursively, with the criteria serious tools use — and an explicit "direction undecided" state instead of guessing which side is newer | ➖ | ➖ compares by size and date only, and the choice is buried |
-| 🧠 | **Batch rename** | ✅ find-and-replace, case conversion, templates and numbering — with a live preview, conflicts blocked instead of silently overwriting, and undo | ❌ not in Sigma at all | ✅ find-and-replace, with a preview |
-| 🔓 | **A file that will not delete** | ✅ the right-click menu lists the programs holding it, and *Delete anyway* removes it anyway — clearing the read-only flag, marking it for deletion, or falling back to deletion at the next restart | ➖ | ❌ |
-| 🫳 | **Dragging a file into another program** | ✅ **hold the file and drag** it into WeChat, DingTalk or a browser — the window you are dragging out of stays in the background | ➖ | ✅ |
-| 👁️ | **The program you drag over comes to the front** | ✅ the window under the pointer is brought forward while you carry the file, so you can see where it will land | ➖ | ➖ a Windows drag never raises the window under the pointer |
-| ⌨️ | **Keyboard range selection** | ✅ **Shift + arrow key** extends the selection from the anchor you started at | ➖ | ✅ Shift + arrow key extends the selection too |
-| 📊 | **Which columns to show** | ✅ chosen per location — the drives page drops the columns that have nothing to say | ➖ one set for every folder | ➖ one set for every folder |
-| 💾 | **How full a drive is** | ✅ filled on the card, plus a Free space column | ➖ | ✅ |
-| 🖼️ | **Thumbnail size** | ✅ four sizes | ➖ | ➖ the system size |
-| 🌐 | **Mapping a network drive** | ✅ from the sidebar, with a drive letter you pick | ➖ | ✅ |
-| 🎨 | **Background effects can blend** | ✅ the full set of Photoshop layer modes, with your own fill colour | ➖ | ❌ |
-
-✅ has it · ➖ not part of that project · ❌ cannot
-
-> **Netdisks are a growing surface, and we will keep working on them.** What
-> works today is Baidu Netdisk, Quark Netdisk and Aliyun Drive — add one in the
-> app, sign in inside it, and browse it like a remote connection; listings,
-> uploads and downloads all reach the drive itself, and Aliyun Drive also
-> creates folders, deletes files and renames them. Google Drive and the other
-> mainstream netdisks will be plugged into the very same machinery: one
-> connection in the sidebar, and the tree, the listings and the transfers
-> follow it.
-
-> **If you want the file manager that is part of Windows** — with the shell
-> extensions, the codecs, the network shares, the EFS encryption and the "it
-> works with everything" factor — use Explorer. No third-party file manager
-> replaces that, and we are not going to pretend otherwise.
->
-> **If you want one window in which a local disk and a remote server sit side by
-> side**, with an assistant able to read your drives over a standard interface
-> and a tree that follows you into either of them — that is what Alpha File
-> Manager is. Explorer ships no SFTP client at all, and no way to let an
-> assistant see your files without a third-party bridge.
->
-> **Sigma File Manager** is the base application we build on. Take it if you
-> want the upstream project itself, its own release cadence and its community.
-> Alpha File Manager is an independent fork of it and tracks upstream.
 
 ---
 
