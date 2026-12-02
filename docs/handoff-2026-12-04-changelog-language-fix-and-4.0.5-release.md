@@ -119,7 +119,7 @@ CJK 判定脚本 `.superpowers/sdd/acc-405-cjk.mjs`。**注意**：不能对整�
 - **本次是通过 GitHub REST Git Data API 推送的**，不是 `git push`（原因见 §11 坑 3）。推送脚本 `.superpowers/sdd/api-push-405.mjs`，**树 SHA / commit SHA / 标签对象 SHA 三项与本地逐字节一致**，远端 refs 回读：
 
 ```
-main       = f3a42c3e5491ab51a12c536d64c48e0eaa7042da   （== 本地 HEAD）
+main       = f3a42c3e5491ab51a12c536d64c48e0eaa7042da   （发布时刻的本地 HEAD；之后本交接文档另有纯文档提交，见 §12）
 refs/tags/v4.0.5 = c46b3400a640e2cd04acd35147b7c5721bdeeac8（== 本地标签对象）
 v4.0.5 剥离后 = f3a42c3e5491ab51a12c536d64c48e0eaa7042da
 ```
@@ -209,3 +209,23 @@ v4.0.5 剥离后 = f3a42c3e5491ab51a12c536d64c48e0eaa7042da
 3. **核对站点页面是否需要显式挂 4.0.5 的说明文件**：`_release-notes-v4.0.5.md` 已上传，但站点 `index.html` 是否会展示它本轮没核对。
 4. **下个版本（4.0.6）起**，注意 `verify:changelog-language` 现在管着根 `CHANGELOG.md`；写更新日志时英文段不要带中文（含全角标点），中文内容只放 `public/changelog/ch/`。
 5. 本仓库另有一条接力链的工作区改动（`docs/relay*`、`docs/plan-relay.md`、`reports/**`）**不属于本轮**，提交时必须继续排除。
+
+## 12. 收口补记：本文档自身的提交（发布 commit 之后只有纯文档提交）
+
+发布 commit 是 `f3a42c3e5491ab51a12c536d64c48e0eaa7042da`（tag `v4.0.5` 指向它）。本交接文档落在它**之上**，属于纯文档提交，**不含任何产品代码、版本文件或构建产物的改动**：
+
+```
+git log --oneline -3
+<本文档最后一笔纯文档提交>       docs(handoff): ...
+8be627204132f8315a799bafa00f912a104b4f6d  docs(handoff): add 4.0.5 changelog-language fix and release handoff
+f3a42c3e5491ab51a12c536d64c48e0eaa7042da  docs(changelog): keep the English release notes free of Chinese, 4.0.5   <- 发布 commit
+```
+
+- **发布 commit 没有变**：`refs/tags/v4.0.5`（标签对象 `c46b3400a640e2cd04acd35147b7c5721bdeeac8`）仍然指向 `f3a42c3e…`，**标签没有被移动**。GitHub Release v4.0.5 锚在这个 tag 上，所以 Release 的源码指向仍是发布 commit。
+- **远端 `main` 的 tip 比发布 commit 新**，新出来的只是这几笔纯文档提交，属正常的后补文档，不是发版内容漂移。判断"发版内容"时以 tag `v4.0.5` 为准，不要以 `main` 为准。
+- **推送脚本 `.superpowers/sdd/api-push-405.mjs` 已加标签保护**：远端标签已存在且与本地标签对象一致时，标签步骤直接 SKIPPED，不再重建（否则会把已发布的 tag 挪到当前提交的头上，直接毁掉 Release 与 tag 的对应关系）。不一致时脚本直接报错退出，不做任何改动。
+- 远端回读（本文档最后一次推送后，GitHub API 独立回读，非脚本自述）：
+  - `refs/heads/main` = 本地 HEAD
+  - `git/commits/<head>` 的 `tree.sha` = 本地 `HEAD^{tree}`（逐字节一致）
+  - `refs/tags/v4.0.5` = `c46b3400…`（与本地标签对象一致）
+- **提交边界不变**：这几笔提交只包含本交接文档本身；`docs/relay*`、`docs/plan-relay.md`、`reports/**`（本仓库另一条接力链的工作区改动）依旧排除在提交之外。
