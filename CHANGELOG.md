@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.0.5] - December 2026
+
+**Summary:** The English release notes no longer carry stray Chinese text. Two things had slipped into the English changelog: the whole entry for 3.10.1 was still written in Chinese, and two earlier entries used Chinese file names as their examples. The 3.10.1 entry has been written out in English, and the two examples now describe the file names in words instead of showing them.
+
+### What changed
+
+**Fixed** **The English changelog reads in English throughout** - The entry for 3.10.1 had been left in Chinese inside the English changelog, so an English reader met a whole section in a language they had not asked for; two earlier entries also used Chinese file names as their examples. The 3.10.1 entry now reads in English and carries the same set of extension changes as before, and the two examples now describe the file names in words rather than showing them.
+
 ## [4.0.4] - December 2026
 
 **Summary:** The "set target" entry in the personal profile panel's right-click menu can be clicked again. The panel is a hover panel, but its right-click menu is drawn outside it, so moving the pointer towards the menu counted as leaving the panel - the panel closed and took the menu with it. The panel now holds on while its own menu is open. The Locations page now shows the personal folders with the same meaning-carrying icons as the sidebar (home, pictures, videos, music), and each of them can be customised from its own right-click menu.
@@ -102,9 +110,9 @@
 
 **Added** **The settings page can export your setup and read it back** - *Settings* -> *Data & storage* now offers *Export settings* and *Import settings*. The export gathers your settings, your favorites, your remote connections and the details of your netdisk connections - Baidu Netdisk, Quark Netdisk, Aliyun Drive and OneDrive - into one JSON file that you can keep or move to another machine. Two things are deliberately left out: your browsing history and your frequently used items are not exported, and no password or token is written into the file. A connection that has no credential on the machine you import into is reported as still needing one.
 
-**Fixed** **A search term now reaches into the middle of a Chinese file name** - Searching for `技巧` used to find nothing unless the file was called almost exactly `技巧`, because the index treated a whole run of Chinese characters as one word and a term had to match that word nearly letter for letter. A term that is not plain Latin letters is now also matched against the file name as a whole, so `技巧`, `收集` and `心得` find the files that carry those characters - on your own drives and on your netdisks alike. Your index is not rebuilt for this; the results are there right after the update.
+**Fixed** **A search term now reaches into the middle of a Chinese file name** - A term written in Chinese characters used to find nothing unless the file name was almost exactly that term, because the index treated a whole run of Chinese characters as one word and a term had to match that word nearly letter for letter. A term that is not plain Latin letters is now also matched against the file name as a whole, so a word taken from the middle of a Chinese file name finds the file that carries it - on your own drives and on your netdisks alike. Your index is not rebuilt for this; the results are there right after the update.
 
-**Fixed** **A search term that crosses a punctuation mark now finds the file** - A file called `Midjourney 使用心得+关键词分析.mp4` could not be found by `心得+关键`, because the match was made against the words the name was cut into rather than against the name itself. The match now runs against the whole file name, so a term that crosses a `+`, a `-` or a space is found again. This costs no index rebuild either.
+**Fixed** **A search term that crosses a punctuation mark now finds the file** - A file whose name mixed Chinese characters with a `+` sign could not be found by a term that crossed the `+`, because the match was made against the words the name was cut into rather than against the name itself. The match now runs against the whole file name, so a term that crosses a `+`, a `-` or a space is found again. This costs no index rebuild either.
 
 **Fixed** **Files on a netdisk no longer fall out of the search results** - When several files scored exactly the same - which happens a lot with a common Chinese word - the files of one netdisk took every place in the list, and a file on a netdisk you added later stayed invisible. The places in the list are handed out in turn now, one per netdisk, so every netdisk you ticked gets its share, and inside a netdisk the newer file comes first.
 
@@ -402,16 +410,16 @@
 
 ## [3.10.1] - November 2026
 
-**Summary:** 扩展体验四项修复：自家扩展安装后不再被「本地」徽章顶掉「官方」徽章且徽章改为带文字标注；扩展卡片的说明文字跟随界面语言显示；在中国网络环境下从镜像加速下载扩展；Focus Sync 说明文案里的旧品牌名统一为 File Manager。
+**Summary:** Five changes to the extension experience: our own extensions no longer lose the *Official* badge to the *Local* one, the badge now carries a text label, the description on an extension card follows the interface language, extension downloads are accelerated through a mirror on networks inside China, and the old brand name in the Focus Sync description now reads *File Manager*.
 
 ### What changed
 
-- **Fixed** 徽章优先级 — 市场卡片（`extension-card.vue`）、已安装面板（`extensions-installed.vue`）与详情页（`extension-detail.vue`）标题行原先是「本地」优先于「官方」，导致已经安装的自家扩展（如 Git Tools）只显示紫色「本地」图标；现改为「官方」优先，其次才是「本地」「社区」。
-- **Added** 「官方」徽章的文字标注 — 原先只有对勾图标，界面上读不出「官方」二字，无障碍树里也搜不到该文本；现在徽章直接显示「官方」，与「第三方」徽章的带文字形态一致。
-- **Added** 扩展卡片说明跟随界面语言 — 卡片标题下方的说明文字现在按当前界面语言取扩展自带的语言包：界面语言为中文时显示扩展的中文说明；第三方扩展没有中文语言包时回退到英文说明，不会出现空白或键名。
-- **Added** 扩展下载的中国镜像 — 从 GitHub 下载扩展（市场安装、清单拉取、二进制定位）时会依次尝试 `ghfast.top`、`gh-proxy.com`、`ghproxy.net` 与 jsDelivr 镜像，再回退到官方 `codeload` 地址；镜像只对 `github.com` 与 `raw.githubusercontent.com` 生效，其余域名保持直连。
-- **Changed** Focus Sync 说明文案里的旧品牌名 — 扩展清单、中英文语言包与通知文案中的 "Sigma" 统一改为 "File Manager"，使同一份扩展说明在 Alpha File Manager 与 Sigma File Manager 上都成立。
-- **Note** 本版改动集中在扩展徽章展示、扩展说明本地化、扩展下载候选地址与一份扩展的说明文案，未改动扩展注册表、清单签名与权限模型；3.10.0 的官方判定、精选位与作者名（Alpha File Manager）保持不变。
+- **Fixed** **Badge precedence** - The heading line of the market card (`extension-card.vue`), the installed panel (`extensions-installed.vue`) and the detail page (`extension-detail.vue`) put *Local* ahead of *Official*, so one of our own extensions (Git Tools, for one) showed only the purple *Local* icon even though it had been installed from our own source. *Official* now comes first, followed by *Local* and *Community*.
+- **Added** **A text label on the *Official* badge** - The badge used to carry a tick only, so the word could not be read on screen and could not be found in the accessibility tree either. It now spells the word out, matching the text-carrying form the *Third-party* badge already uses.
+- **Added** **Extension card descriptions follow the interface language** - The description under a card title now comes from the extension's own language pack, following the language of the interface: with a Chinese interface the Chinese description of the extension is shown, and a third-party extension that ships no Chinese pack falls back to the English description instead of leaving the space empty or showing a key name.
+- **Added** **A mirror for extension downloads inside China** - Downloading an extension from GitHub (installing from the market, pulling the registry, locating the binaries) now tries `ghfast.top`, `gh-proxy.com`, `ghproxy.net` and the jsDelivr mirror in turn before falling back to the official `codeload` address. The mirrors only apply to `github.com` and `raw.githubusercontent.com`; every other host stays on a direct connection.
+- **Changed** **The old brand name in the Focus Sync description** - "Sigma" in the extension manifest, the English and Chinese language packs and the notification texts is now uniformly "File Manager", so that the same description holds for both Alpha File Manager and Sigma File Manager.
+- **Note** This version is confined to the extension badges, the localisation of extension descriptions, the candidate addresses for extension downloads and one extension's description text; the extension registry, manifest signing and the permission model are untouched, and the *Official* decision, the *Featured* row and the publisher name (Alpha File Manager) of 3.10.0 stay as they are.
 
 ## [3.10.0] - November 2026
 
@@ -837,7 +845,7 @@
 
 **Added: remote files and folders can be renamed.** Select a remote entry and press F2, or use "Rename" in the right-click menu, and the name becomes editable. The new name applies **within the same folder**; moving an entry to another folder is a different thing and is not part of this. SFTP renames with the standard SSH rename, which fails when the target name is already taken rather than quietly replacing what was there; FTP and FTPS rename over the control connection. A renamed directory keeps its contents.
 
-**Fixed: "New file" could still be reached in a remote folder.** Every visible entry for it is hidden in a remote folder -- the toolbar's "＋", the right-click "New" submenu, and the "⋯" menu -- but the keyboard shortcut went straight past all of them, so a remote pane still opened a "New file" dialog -- one that could not possibly succeed, because creating an empty file on a remote server is not something these protocols can do. Nothing looked wrong until the form was filled in and "Create" pressed, which is a bad way to find out. The shortcut now says straight away that remote folders do not support it, and no dialog opens at all.
+**Fixed: "New file" could still be reached in a remote folder.** Every visible entry for it is hidden in a remote folder -- the toolbar's "+", the right-click "New" submenu, and the "⋯" menu -- but the keyboard shortcut went straight past all of them, so a remote pane still opened a "New file" dialog -- one that could not possibly succeed, because creating an empty file on a remote server is not something these protocols can do. Nothing looked wrong until the form was filled in and "Create" pressed, which is a bad way to find out. The shortcut now says straight away that remote folders do not support it, and no dialog opens at all.
 
 ### This is a beta
 

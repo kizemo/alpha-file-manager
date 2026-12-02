@@ -470,9 +470,12 @@ function github(flags) {
     shell: true,
   });
 
+  // 标题是下载入口里最显眼的一行，必须统一成品牌名，不能留旧品牌或手改过的写法。
+  const expectedTitle = `Alpha File Manager ${tag}`;
+
   if (viewResult.status !== 0) {
     console.log(`[release] GitHub 上没有 ${tag}，创建 release`);
-    const args = ['release', 'create', tag, `"${asset}"`, '--repo', GH_REPO, '--title', `Alpha File Manager ${tag}`];
+    const args = ['release', 'create', tag, `"${asset}"`, '--repo', GH_REPO, '--title', expectedTitle, '--draft=false'];
     if (fs.existsSync(notesPath)) args.push('--notes-file', `"${notesPath}"`);
     if (isPre) args.push('--prerelease');
     run('gh', args);
@@ -480,13 +483,40 @@ function github(flags) {
   else {
     console.log(`[release] 替换 ${tag} 的 release 资产`);
     run('gh', ghArgs);
-    const editArgs = ['release', 'edit', tag, '--repo', GH_REPO];
+    // 2026-12-04 实测坑：release 已存在时，旧代码只做「换资产 + 改说明」，
+    // 既不带 --draft=false 也不规范标题。结果 v4.0.4 一直停在草稿态，
+    // 标题还是旧品牌名 Sigma File Manager v4.0.4，而脚本却自报成功并返回 0。
+    // 这里把两件事显式带上。
+    const editArgs = ['release', 'edit', tag, '--repo', GH_REPO, '--title', expectedTitle, '--draft=false'];
     if (fs.existsSync(notesPath)) editArgs.push('--notes-file', `"${notesPath}"`);
     if (isPre) editArgs.push('--prerelease=true', '--latest=false');
     run('gh', editArgs);
   }
 
+  // 发布完必须回读状态再宣布成功：不能只凭命令退出码就自报 OK。
+  // 判据三件套：非草稿、标题正确、有 publishedAt。
+  // （gh 的 JSON 字段名是 name，不是 title。）
+  const stateResult = spawnSync('gh', ['release', 'view', tag, '--repo', GH_REPO, '--json', 'isDraft,name,publishedAt'], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    shell: false,
+  });
+  if (stateResult.status !== 0) {
+    fail(`回读 ${tag} 的 release 状态失败：${String(stateResult.stderr || '').trim()}`);
+  }
+  let state = null;
+  try {
+    state = JSON.parse(String(stateResult.stdout || '').trim());
+  }
+  catch {
+    fail(`回读 ${tag} 的 release 状态失败：输出不是 JSON`);
+  }
+  if (state.isDraft) fail(`${tag} 仍是草稿（isDraft=true），未正式发布`);
+  if (state.name !== expectedTitle) fail(`${tag} 标题不对：期望 "${expectedTitle}"，实际 "${state.name}"`);
+  if (!state.publishedAt) fail(`${tag} 没有 publishedAt，仍处于未发布状态`);
+
   console.log(`[release] 已处理 https://github.com/${GH_REPO}/releases/tag/${tag}`);
+  console.log(`[release] 状态已回读：isDraft=${state.isDraft} publishedAt=${state.publishedAt}`);
   console.log(`[release] 资产 ${siteFileName(version)}  ${size} 字节  sha256 ${hash}`);
 }
 

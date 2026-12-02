@@ -949,6 +949,16 @@ AFM 确实不抢前台（聊天窗口还在前面），但**文件拖不进聊�
 7. **改完要重刷位置页**：`refreshPersonalLocationEntries()` + `fb.refresh()`；只改 store 的话位置页还显示旧标题 / 旧图标。
 8. **i18n 键在根命名空间**（`personalProfileCustomize` 与 `personalProfileSetTarget` 同级），17 个语言包都要有 —— 批量改 JSON 用 node 脚本按行插入，别用 `JSON.stringify` 回写整份文件（会重排缩进，几千行噪声 diff）。
 
+### 2.22 发 GitHub Release 的脚本必须自己回读状态，不能只看退出码（2026-12-04 实测）
+
+1. **症状**：v4.0.4 的 release 发完后一直是**草稿**，标题还是旧品牌名 `Sigma File Manager v4.0.4`；而 `release-publish.mjs github` 却打印「已处理」并**返回 0**。
+2. **根因**：`github` 分支在「release 已存在」时只做两件事 —— 换资产（`gh release upload --clobber`）+ 改说明（`gh release edit --notes-file`），**既不带 `--draft=false` 也不带 `--title`** ⇒ 草稿态和旧标题都被原样保留；脚本又没有回读，命令退出码为 0 就自报成功。
+3. **修法**：`gh release edit` 固定带 `--title "Alpha File Manager v<版本>" --draft=false`（`gh release create` 同理显式带 `--draft=false`）；发完**回读** `gh release view <tag> --json isDraft,name,publishedAt`，三条任一不满足就 `fail()` 退出非 0。
+4. **`gh release view --json` 的字段名**（A5 补充）：标题字段叫 **`name`**，**没有 `title`**；`isLatest` 也不存在（A5 ①）。合法字段：`apiUrl assets author body createdAt databaseId id isDraft isImmutable isPrerelease name publishedAt tagName tarballUrl targetCommitish uploadUrl url zipballUrl`。
+5. **英文更新日志的源文件是仓库根的 `CHANGELOG.md`**：`src/modules/changelog/composables/use-changelog.ts` 里 `import changelogContentEn from '@/../CHANGELOG.md?raw'`；`public/changelog/` 下**没有 `en` 目录** ⇒ 英文用户回落到根文件，根文件里的中文会**原样出现在英文界面的应用内更新日志里**。所以「英文版文档不许有中文」这条口径必须覆盖根 `CHANGELOG.md`，而不只是 `README.md`。
+6. **新增闸门 `npm run verify:changelog-language`**：仿 `verify-readme-language.mjs`，同一条 CJK 正则，检查根 `CHANGELOG.md`，**无豁免**（README 里语言切换条的「中文」是 4.0.3 起定口径的唯一豁免项）。已接进 `npm run check`。
+7. **打包产物上的自造判据**：vite 用 `?raw` 把 `CHANGELOG.md` 整段塞进 JS chunk ⇒ 判「装出来的包里英文更新日志有没有中文」可以直接读 `dist/assets/*.js` 里含 `## [<版本>]` 的那个 chunk 的 CJK 计数；**必须带对照样本**（`dist/changelog/ch/changelog.md` 的中文 locale 应当 >0），否则「0 命中」可能只是探测器坏了。脚本见 `.superpowers/sdd/acc-405.ps1`。
+
 ### 2.3 孤儿 WebView2 进程会让下一次启动直接 panic（exit 101）
 
 - **症状**：应用启动即退，退出码 **101**，应用日志只到 `run: builder built, entering .run()`；
