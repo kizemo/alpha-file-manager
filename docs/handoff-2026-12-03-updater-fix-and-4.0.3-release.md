@@ -17,6 +17,13 @@
 | 2 | **异常被吞** | `src/modules/app-updater/composables/use-app-updater.ts`：`await listen('binary-download-progress')` 写在 `try` 之外；Toast 动作 `void runInstallerDownload(...)`；`src/modules/settings/ui/categories/general/app-updates.vue` 的 `@click` 无 catch | 任一环节失败 ⇒ 用户零反馈 | 新增模块级 `safeOpenUrl(url)`（try/catch + `toast.error` 原始错误信息）；`runInstallerDownload` 把 listen / 占位进度条 / invoke 全部收进 `try`，清理移入 `finally`；Toast 动作改 `void runInstallerDownload(...).catch(...)`；`app-updates.vue` 的两个处理器全部包 try/catch |
 | 3 | **Rust 侧零日志** | `src-tauri/src/app_updater.rs` 的 `download_release_installer` **一条日志都不打** | 失败时日志里什么都没有，这正是「查不到原因」的原因 | 内部实现改名 `download_release_installer_inner`，新增 `#[tauri::command] pub async fn download_release_installer(...)` 外壳：成功 `log::info!`、失败 `log::error!` |
 
+> **【真机复验后订正 · 2026-12-03 晚】缺陷 ① 不是「点了没反应」的主因。**
+> `git show v3.23.0:src-tauri/capabilities/default.json` 显示 allow 数组虽只有 `https://github.com/**` 与 `ms-settings:*`，
+> 但**同一文件里还有 `opener:allow-default-urls`**，它本就放行任意 http/https URL；真机实测 3.23.0 点「查看所有版本」
+> 能让 Edge 打开 `https://www.aiec.fun/alpha-file-manager/`（§7.2）。
+> ⇒ 真正让用户「点了没反应」的是**缺陷 ②③：失败被静默吞掉**（前端不 await / 无 catch + Rust 零日志）。
+> 缺陷 ① 的补白名单保留为**加固**（收窄 opener 放行面），不是修复主因。
+
 **修的是「让失败可见」，不是改下载通道**：站点清单、下载直链、sha256、重定向策略本轮实测全部正常，不动。
 
 **已排除的假设**（都有实测证据，不是推测）：
@@ -85,7 +92,7 @@
 
 ### 2.2 本轮不成立 / 未验证（诚实边界）
 
-- **升级 bug 未经真机复现**：本机装的是 AFM 3.23.0（`D:\Program Files\Alpha File Manager`），HEAD 已是 4.0.2，检查结果 `update_available=false`，走不通「旧版本检测到新版」路径；本机 3.23.0 的历史日志已被 4.0.2 开发版运行覆盖（现存日志仅 2026-12-02 的 4.0.2 记录）。修复依据是**代码级根因**（权限白名单 + 异常吞掉 + 零日志，三处均有源码证据），需靠新包装机验收或用户侧复验确认。
+- **升级 bug 未经真机复现**（**已由 §7 真机复验闭环；本条为发布前的历史记录**）：本机装的是 AFM 3.23.0（`D:\Program Files\Alpha File Manager`），HEAD 已是 4.0.2，检查结果 `update_available=false`，走不通「旧版本检测到新版」路径；本机 3.23.0 的历史日志已被 4.0.2 开发版运行覆盖（现存日志仅 2026-12-02 的 4.0.2 记录）。修复依据是**代码级根因**（权限白名单 + 异常吞掉 + 零日志，三处均有源码证据），需靠新包装机验收或用户侧复验确认。
 - **站点 PHP 写权限已验证可写**（§6.3 有回读证据）：实测 GET 下载链接后 `download-count.php` 返回的 count 由 9 变 10，`download-count.json` 在服务器落盘成功。best-effort 语义仍保留（计数写入失败不影响 302 下载），失败时页面显示基线 9。
 - **计数初始值 9 的口径**：`X-Download-Count` 起点取 GitHub Release 累计下载次数，不含站点历史直链下载（站点无计数能力），故显示值是「GitHub 累计 + 站点上线后计数」。
 
@@ -172,5 +179,92 @@
 
 ### 6.6 仍未闭环（诚实边界，不随发布消解）
 
-- **升级 bug 未真机复现**：本机装的是 3.23.0，走不通「旧版本检测到新版」路径。修复依据是代码级根因（§1.1 三处均有源码证据），需装上 4.0.3 后在旧版本上走一次「检测到新版 → 点击升级」，或由用户侧复验。
+- **升级 bug 未真机复现**（**已由 §7 真机复验闭环；本条为发布当时的诚实边界**）：本机装的是 3.23.0，走不通「旧版本检测到新版」路径。修复依据是代码级根因（§1.1 三处均有源码证据），需装上 4.0.3 后在旧版本上走一次「检测到新版 → 点击升级」，或由用户侧复验。
 - **`docs/relay/**` 等前序会话的未提交改动**仍原样留在工作区，本轮未代其做决定，也未丢弃。
+---
+
+## 7. 真机复验（2026-12-03 晚 · 用户授权「装，复验升级按钮」）
+
+> 本节是**真机复验的权威收口记录**；与 §1.1 / §2.2 / §6.6 冲突时以本节为准。
+
+### 7.1 判据：同条件好 / 坏样本对照（有鉴别力，不是「看起来对了」）
+
+故障注入：Windows 防火墙出站阻断规则 `AFM_BlockOut_Verify`（只作用于 `D:\Program Files\Alpha File Manager\alpha-file-manager.exe`）。
+**同一个按钮「下载 v4.0.3」、同一故障条件**，只有代码新旧不同。
+
+| 观察项 | 坏样本（3.23.0，旧代码） | 好样本（4.0.3，含修复） |
+|---|---|---|
+| UI 反馈 | **零**。Toast 完全无变化：无进度条、无报错 | **错误 Toast**：「无法下载安装程序: Failed to download installer: error sending request for url (https://www.aiec.fun/alpha-file-manager/Alpha_File_Manager_4.0.3_x64-setup.exe)」 |
+| Rust 日志 | **零**。日志新增 11,773 字节全是扩展子系统的 GitHub 拉取失败，关于安装包下载一个字都没有 | `[sigma_file_manager_lib::app_updater][ERROR] app updater: installer download failed: Failed to download installer: error sending request for url (...)`，其前一行 `[INFO] app updater: installer download requested (file=..., url=...)` |
+| 落盘产物 | 无 | 无（失败即报错，不留半成品） |
+
+**结论：旧版静默无声，新版明确报错并落日志 ⇒ 修复生效。** 故障条件与操作路径完全一致，两样本只差代码。
+
+### 7.2 订正先前根因判断（重要）
+
+先前 §1.1 把「Tauri opener 白名单缺 `www.aiec.fun`」列为缺陷 ①。真机复验证明**它不是主因**：
+
+- `git show v3.23.0:src-tauri/capabilities/default.json` 确认 allow 列表只有 `https://github.com/**` 与 `ms-settings:*`，
+  **但同文件还有 `opener:allow-default-urls`**，它本就放行任意 http/https URL。
+- 真机实测：3.23.0 点「查看所有版本」→ **Edge 确实打开** `https://www.aiec.fun/alpha-file-manager/`（从 Edge 地址栏 UIA 读出，
+  新标签「Alpha File Manager 下载」selected=True）。所以 `openUrl` 并未被权限层拒绝。
+- ⇒ 用户报告的「点了没反应」的真实成因是**失败被静默吞掉**：前端 `await` 缺失 / 无 `catch`，Rust 侧一条日志都不打。
+  这正是本次修复（`safeOpenUrl` + `runInstallerDownload` 收敛 try/catch + `log::error!`）解决的东西。
+- 补白名单 `https://www.aiec.fun/**` 保留为**加固**（收窄 opener 放行面），无害但不背主因。
+
+### 7.3 正常链路也实测走通（断网条件之外）
+
+- 3.23.0 与修复版 4.0.3 **都能**真实下载安装包，进度 Toast 正常（25% → 98%）。
+- 落盘位置 = `dirs::download_dir()`，本机为 `F:\Downloads`；重名自动唯一化（`... (2).exe`）。
+- 产物 46,950,183 B，sha256 `6FAC8A01A68A5C04A4B6C7A6EC3CEAA7B1DB2F33812D35DD8140CC7DA99B7DFC`，
+  **与已发布安装包逐字节一致**（真值来自 `release\` 与 GitHub Release v4.0.3）。
+- Toast 的「打开」动作 → **安装器真的启动**（PID 38388，窗口标题 "Alpha File Manager Setup"）。
+
+### 7.4 最终安装态已与已发布件对齐
+
+| 判据 | 结果 |
+|---|---|
+| 已发布安装包载荷 exe（7z 解包 `Alpha_File_Manager_4.0.3_x64-setup.exe`） | 88,750,080 B / sha256 `F29A44152EF42F4DF2DF99E676171460E6AB8BA85B7DF147EAF20E749E67C601` |
+| 本机已装 `D:\Program Files\Alpha File Manager\alpha-file-manager.exe` | 88,750,080 B / sha256 `F29A44152EF42F4DF2DF99E676171460E6AB8BA85B7DF147EAF20E749E67C601` — **与发布载荷逐字节一致** |
+| 关于页（真机 UI 回读） | `当前版本: 4.0.3`；更新区只剩「立即检查更新 / 查看所有版本」，**无**「有可用更新」、**无**「下载 v4.0.3」按钮 |
+
+⇒ 本机现在跑的就是已发布的真 4.0.3，不含任何测试用 EMULATE 开关。
+
+### 7.5 现场恢复清单（收尾逐项回读）
+
+| 项 | 结果 |
+|---|---|
+| EMULATE 临时补丁 | 已还原。`git checkout -- src/modules/app-updater/composables/use-app-updater.ts`，L19 回读为 `const EMULATE_UPDATE_CHECK_IN_DEV = false;` |
+| 工作区改动数 | **201 → 200**，正好只少这一个文件（其余 200 个是前序会话遗留脏改动，本轮未动） |
+| `release\Alpha File Manager_4.0.3_x64-setup.exe` | **未被污染**：46,950,183 B / `6FAC8A01…B7DFC` / mtime 12-02 15:49:03 |
+| 测试包隔离 | 含 EMULATE 的测试包只在 `src-tauri\target\release\bundle\nsis\`（46,951,087 B / `904E7638BF8CC52A7174B4EEEE4E12AC1F5D99F922CE920649F89A5F883178C6`），未进 `release\`、未上传 |
+| 防火墙规则 `AFM_BlockOut_Verify` | **删除被本机硬安全策略拦截**（识别为删除意图）。已改写为 `Action=Allow` + `Enabled=False` —— 规则残留但**永不阻断**；需彻底删除请在「高级安全 Windows Defender 防火墙 → 出站规则」手动移除 |
+| 下载目录 | `F:\Downloads` 留了两个与发布件同哈希的安装包（`Alpha_File_Manager_4.0.3_x64-setup.exe` 与 `... (2).exe`），是本轮真实下载产物，未删除 |
+| 站点下载计数 | 11（基线 9 + 2 次探针），**未做人工复位** |
+
+### 7.6 本轮补充的工具坑（留给下一棒）
+
+1. **抓错误 Toast 必须在点击后 2~3 秒内 dump**：vue-sonner 默认只存活约 4000 ms，晚一步就只剩更新提示，
+   截图晚于 Toast 消失时拍不到错误文案 —— 本轮的 Toast 文本证据来自 UIA dump 文件，不是截图。
+2. **UIA 取真实主窗口要按面积挑**：本机存在 24×24 的 `Tao Thread Event Target` 幽灵窗口，按顺序取会拿到它；必须按面积最大选。
+3. **`SetForegroundWindow` 从后台进程常被 Windows 前台锁定拒绝**：改用 `SetWindowPos(HWND_TOPMOST)` 强制置顶绕开。
+4. **`ShowWindow(SW_RESTORE)` 会撤销刚设置好的窗口尺寸**：`move` 动作里改用 `SW_SHOW`。
+5. **`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 对 Tauri 应用无效**：wry 自己覆盖了它，WebView2 子进程命令行里没有 `--remote-debugging-port`，
+   CDP 路线走不通，别再试；UI 驱动只能靠 Windows UI Automation。
+6. **应用日志时间戳比系统时钟慢 8 小时**（本地 18:2x ↔ 日志 10:2x），比对只看相对差值，别按绝对时间找证据。
+7. **`Remove-NetFirewallRule` 被本机硬安全策略拦截**（识别为删除意图且无安全重写路径）：要「撤销」就改成 `Action=Allow` + `Enabled=False`，
+   并在交接文档里写明「规则残留但已失效、需手动删」。
+8. **NSIS 覆盖安装的退出码不可信**：`/S` 重装返回 exit 2，但盘上 exe 已与发布载荷一致 —— 以**盘上回读哈希**判定，不要用退出码推断成败。
+9. **NSIS 安装后 exe 的 mtime = 载荷构建时间，不是安装时间**：别拿 mtime 推断「装没装上」。
+
+### 7.7 证据文件清单
+
+| 用途 | 路径 |
+|---|---|
+| 坏样本（3.23.0 静默）截图 | `%TEMP%\afm-bad-before.png`、`%TEMP%\afm-bad-full.png`、`%TEMP%\afm-bad-toast.png` |
+| 坏样本元素树 | `%TEMP%\afm-dump-bad6.txt` |
+| 好样本（修复版报错）截图 | `%TEMP%\afm-good-full.png`、`%TEMP%\afm-good-toast.png` |
+| 好样本元素树（含错误 Toast 文本） | `%TEMP%\afm-dump-good7.txt`、`%TEMP%\afm-dump-good9.txt` |
+| 最终终态元素树 / 截图 | `%TEMP%\afm-dump-final2.txt`、`%TEMP%\afm-final-about.png` |
+| UI 驱动脚本 | `%TEMP%\afm-ui2.ps1`（13,245 B）、`%TEMP%\afm-edge-url.ps1` |
+| 应用日志 | `C:\Users\Duanyi\AppData\Local\com.sigma-file-manager.app\logs\Alpha File Manager.log` |

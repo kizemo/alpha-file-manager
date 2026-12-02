@@ -906,6 +906,17 @@ AFM 确实不抢前台（聊天窗口还在前面），但**文件拖不进聊�
 - **正解**：打包只走 `.superpowers/sdd/build-fb4.cmd`（锁定工具链 + 残缺预检 + 日志重定向），先跑 `build-fb4.cmd preflight` 秒级验工具链，**不要手搓 PATH 注入**。预检判据：`libcore-*.rlib` 体积 < 20 MB ⇒ 判为残缺桩，退出码 3 直接退出（不浪费十分钟编译）。
 - 完整复盘：`docs\postmortem-2026-12-02-interruption.md`。
 
+
+### 2.18 在线升级「失败可见性」的真机硬事实（2026-12-03 真机复验实测）
+
+1. **`opener:allow-default-urls` 本就放行任意 http/https**：`src-tauri/capabilities/default.json` 里除了 `opener:allow-open-url` 的 allow 数组，**同一文件还有 `opener:allow-default-urls`**。只看 allow 数组就断言「站点 URL 没白名单 → `openUrl` 被权限层拒绝」是**错判** —— 真机实测 3.23.0 点「查看所有版本」能让 Edge 打开 `https://www.aiec.fun/alpha-file-manager/`。判定 `openUrl` 是否真被拒**必须真机点一次**，不能只读清单。
+2. **「点了没反应」的真实成因是失败被吞，不是通道坏**：前端不 await / 无 `catch` + Rust 侧零日志 ⇒ 失败既不出现在界面也不进日志。修复判据必须是**同条件好/坏对照**（同一按钮 + 同一故障条件：旧版静默 vs 新版明确报错并落日志），「代码看着对」不算判据。
+3. **vue-sonner 的 Toast 只活约 4000 ms**：抓失败提示必须在点击后 **2~3 秒内** dump UIA 树；截图晚一步就只剩旧文案。错误 Toast 的证据要取 **UIA 文本**，不能只靠截图。
+4. **NSIS 覆盖安装的退出码不可信**：`/S` 重装可能返回 exit 2，但盘上 exe 已与目标载荷一致。判定「装没装上」一律**回读盘上哈希**；且 NSIS 装完后 exe 的 **mtime = 载荷构建时间**，不是安装时间，别拿 mtime 推断。
+5. **本机硬安全策略会拦 `Remove-NetFirewallRule`**（识别为删除意图且无安全重写路径）。要撤销故障注入规则，就改成 `Action=Allow` + `Enabled=False`，并在交接文档写明「规则残留但已失效、需手动删」——**绝不能把用户程序留在被阻断状态**。
+6. **UIA 取真实主窗口要按面积挑**：本机有 24×24 的 `Tao Thread Event Target` 幽灵窗口，按枚举顺序取会拿到它。`SetForegroundWindow` 从后台进程常被 Windows 前台锁定拒绝 → 改用 `SetWindowPos(HWND_TOPMOST)` 置顶；`ShowWindow(SW_RESTORE)` 会撤销刚设好的窗口尺寸 → 改用 `SW_SHOW`。
+7. **应用日志时间戳比系统时钟慢 8 小时**（本地 18:2x ↔ 日志 10:2x），比对证据时只看相对差值，别按绝对时间去找。
+
 ### 2.3 孤儿 WebView2 进程会让下一次启动直接 panic（exit 101）
 
 - **症状**：应用启动即退，退出码 **101**，应用日志只到 `run: builder built, entering .run()`；
