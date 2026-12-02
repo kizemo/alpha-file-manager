@@ -5,6 +5,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 <script setup lang="ts">
 import { computed, nextTick } from 'vue';
+import { useI18n } from 'vue-i18n';
 import {
   ContextMenuContent,
   ContextMenuItem,
@@ -19,8 +20,10 @@ import { arePathsEquivalent } from '@/utils/file-operation-paths';
 // FORK-MODIFICATION 2026-10-20：创建类动作要过门禁（交接文档 §7.1）。
 import { isActionBlockedByEntryPolicy } from '@/utils/entry-action-policy';
 import type { LinkCreationKind } from '@/utils/link-operations';
+import type { DirEntry } from '@/types/dir-entry';
 
 const ctx = useFileBrowserContext();
+const { t } = useI18n();
 
 const isCurrentDirectoryContext = computed(() => {
   const entries = ctx.contextMenu.value.selectedEntries;
@@ -29,6 +32,41 @@ const isCurrentDirectoryContext = computed(() => {
   const entry = entries[0];
   return entry.is_dir && arePathsEquivalent(entry.path, ctx.currentPath.value);
 });
+
+/**
+ * FORK-MODIFICATION 2026-12-04（用户需求）：「位置」页「个人文件」分区条目的右键「自定义」。
+ *
+ * 判据是**条目带标记**（`location_group === 'personal'` 且有 `personal_directory_id`），
+ * 不是「路径长得像个人文件夹」—— 后者会让任何普通目录都被误判成个人资料。
+ */
+const personalDirectoryEntry = computed<DirEntry | null>(() => {
+  const entries = ctx.contextMenu.value.selectedEntries;
+
+  if (entries.length !== 1) {
+    return null;
+  }
+
+  const entry = entries[0];
+
+  if (entry.location_group !== 'personal' || !entry.personal_directory_id) {
+    return null;
+  }
+
+  return entry;
+});
+
+/** 打开「自定义个人资料文件夹」弹窗。菜单要先关掉：弹窗挂在 file-browser 那一层，
+ *  不在菜单里，但菜单开着时后面的界面被遮罩挡住，观感不对。 */
+function handleEditPersonalDirectory() {
+  const entry = personalDirectoryEntry.value;
+
+  if (!entry) {
+    return;
+  }
+
+  ctx.closeContextMenu();
+  ctx.openPersonalDirectoryEditor(entry);
+}
 
 function handleAction(action: Parameters<typeof ctx.onContextMenuAction>[0]) {
   if (action === 'create-file' || action === 'create-directory') {
@@ -93,6 +131,16 @@ async function handleExtensionAction(registration: ContextMenuItemRegistration) 
 
 <template>
   <ContextMenuContent class="file-browser-context-menu">
+    <!-- FORK-MODIFICATION 2026-12-04（用户需求）：「位置」页个人文件条目的「自定义」入口。
+         只在单选且该条目带 personal 标记时出现；多选时不给「自定义」——弹窗一次只改一个。 -->
+    <ContextMenuItem
+      v-if="personalDirectoryEntry"
+      @select="handleEditPersonalDirectory"
+    >
+      {{ t('personalProfileCustomize') }}
+    </ContextMenuItem>
+    <ContextMenuSeparator v-if="personalDirectoryEntry" />
+
     <FileBrowserActionsMenu
       :selected-entries="ctx.contextMenu.value.selectedEntries"
       :menu-item-component="ContextMenuItem"

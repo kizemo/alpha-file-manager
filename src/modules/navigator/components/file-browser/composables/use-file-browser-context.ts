@@ -82,6 +82,13 @@ export interface FileBrowserContext {
   createLinksForEntries: (entries: DirEntry[], linkKind: LinkCreationKind, destinationPath?: string) => Promise<boolean>;
   openOpenWithDialog: (entries: DirEntry[]) => void;
   openNewItemDialog: (type: 'file' | 'directory', targetPaths?: string[]) => void;
+  /**
+   * FORK-MODIFICATION 2026-12-04（用户需求）：打开「个人资料文件夹」编辑弹窗。
+   *
+   * 「位置」页「个人文件」分区的条目右键 →「自定义」时用。弹窗挂在 file-browser 这一层
+   * （不在右键菜单里），菜单一关菜单内容就被卸载，挂在里面的弹窗会跟着消失。
+   */
+  openPersonalDirectoryEditor: (entry: DirEntry) => void;
   navigateToHome: () => void | Promise<void>;
   navigateToPath: (path: string) => Promise<void>;
 

@@ -15,8 +15,19 @@
  *   git fetch upstream main
  *   node scripts/audit-upstream-port.cjs
  *   node scripts/audit-upstream-port.cjs --max 90    # 只看命中率低于 90% 的明细
+ *   node scripts/audit-upstream-port.cjs --working-tree   # 用工作区文件代替 HEAD 里的文件
+ *
+ * FORK-MODIFICATION（批次 97，2026-12-01）：接力链禁止一切 git 写操作
+ * （不得 commit / push / tag / stash / checkout），所以工作区里的移植成果
+ * 不会出现在 HEAD 里，默认模式（读 `HEAD:<file>`）永远看不到它们。
+ * `--working-tree` 只改「AFM 侧文件内容从哪里读」这一件事
+ * （工作区文件 -> 读不到才回落 HEAD），
+ * **判定算法一行没动**：新增行提取、trim 后的行集合比对、
+ * 文件级与 commit 级百分比、阈值分档全部与默认模式完全一致。
+ * 报告里必须同时给出 HEAD 基线与工作区两个数字，差值才是这批移植的净贡献。
  */
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -43,6 +54,26 @@ function gitTry(args) {
 
 const maxIdx = process.argv.indexOf('--max');
 const threshold = maxIdx > -1 ? Number(process.argv[maxIdx + 1]) : 90;
+
+// FORK-MODIFICATION（批次 97）：见文件头的说明。默认仍是读 HEAD，不改变既有行为。
+const useWorkingTree = process.argv.indexOf('--working-tree') > -1;
+
+/**
+ * 读 AFM 侧文件内容。working-tree 模式优先读工作区文件，
+ * 文件不存在（例如上游新增、AFM 还没这个文件）时返回 null —— 与 git show 失败同义。
+ */
+function readAfmFile(file) {
+  if (useWorkingTree) {
+    try {
+      return fs.readFileSync(path.join(repoRoot, file), 'utf8');
+    }
+    catch {
+      return null;
+    }
+  }
+
+  return gitTry(['show', `HEAD:${file}`]);
+}
 
 const mergeBase = git(['merge-base', 'HEAD', 'upstream/main']).trim();
 const shas = git(['rev-list', '--reverse', `${mergeBase}..upstream/main`]).trim().split('\n');
@@ -85,7 +116,7 @@ for (const sha of shas) {
   const fileStats = [];
   for (const [file, addedLines] of perFile) {
     if (!addedLines.length) continue;
-    let afmContent = gitTry(['show', `HEAD:${file}`]);
+    let afmContent = readAfmFile(file);
     if (afmContent === null) {
       fileStats.push({ file, total: addedLines.length, hit: 0, missing: true });
       total += addedLines.length;

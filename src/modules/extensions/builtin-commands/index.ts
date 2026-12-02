@@ -9,6 +9,7 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import type { ExtensionPermission } from '@/types/extension';
 import { useQuickViewStore } from '@/stores/runtime/quick-view';
 import router from '@/router';
+import { buildSettingsCategoryLocation } from '@/modules/settings/utils/settings-category-query';
 import normalizePath from '@/utils/normalize-path';
 import type { DirEntry } from '@/types/dir-entry';
 
@@ -292,8 +293,10 @@ function initializeHandlers(): void {
     await router.push({ name: 'settings' });
   });
 
+  // FORK-MODIFICATION 2026-12-03：扩展功能不再是独立页面，命令面板的「打开扩展功能」
+  // 直接落到设置页的「拓展功能」分类 —— 与 `/extensions` 重定向到的是同一处。
   builtinCommandHandlers.set('sigma.app.openExtensions', async () => {
-    await router.push({ name: 'extensions' });
+    await router.push(buildSettingsCategoryLocation('extensions'));
   });
 
   builtinCommandHandlers.set('sigma.app.openExtensionPage', async (fullPageId: unknown) => {

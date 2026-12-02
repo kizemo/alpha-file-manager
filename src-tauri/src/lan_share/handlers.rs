@@ -4,12 +4,13 @@
 
 use std::path::{Path, PathBuf};
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, Multipart, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
+use futures_util::{Stream, StreamExt};
 use tokio::io::AsyncWriteExt;
 
 use crate::utils::unique_path_with_index;
@@ -260,7 +261,7 @@ async fn ftp_upload_handler(
 
     let mut uploaded_count: u32 = 0;
 
-    while let Ok(Some(mut field)) = multipart.next_field().await {
+    while let Ok(Some(field)) = multipart.next_field().await {
         let raw_name = match field.file_name() {
             Some(name) => name.to_string(),
             None => continue,
@@ -271,68 +272,31 @@ async fn ftp_upload_handler(
             None => continue,
         };
 
-        let dest_path = get_unique_path(&target_dir.join(&safe_name));
-
         // 流式写盘：改前用 field.bytes().await 把整个分片读进内存，
         // 传一个几 GB 的文件就会把几 GB 的内存顶起来；改后按 chunk 边收边写，
         // 常驻内存只有缓冲区大小。
-        let file = match tokio::fs::File::create(&dest_path).await {
-            Ok(file) => file,
+        //
+        // FORK-MODIFICATION 2026-12-01（批次 95，上游 #656）：落盘改成
+        // `create_new` 原子创建 —— 先独占占住名字再写。
+        // 原来先 `get_unique_path` 再 `File::create`：
+        // ① 名字是「查」出来的，写的时候可能被别人抢走（TOCTOU）；
+        // ② `File::create` 会**跟随符号链接**，能把内容写到共享目录外面去。
+        // `create_new` 两者都堵死：名字抢不到就换一个候选名，
+        // 目标已存在（含悬空软链）直接失败，绝不覆盖、绝不写穿。
+        let upload_target = target_dir.join(&safe_name);
+
+        match save_upload_stream(&upload_target, field).await {
+            Ok(saved_path) => {
+                log::info!("[lan-upload] Saved upload path={}", saved_path.display());
+                uploaded_count += 1;
+            }
             Err(error) => {
                 log::warn!(
-                    "[lan-upload] Failed to create destination path={} error={}",
-                    dest_path.display(),
+                    "[lan-upload] Failed to save upload target={} error={}",
+                    upload_target.display(),
                     error
                 );
-                continue;
             }
-        };
-
-        let mut writer = tokio::io::BufWriter::with_capacity(UPLOAD_WRITE_BUFFER_BYTES, file);
-        let mut upload_ok = true;
-
-        loop {
-            match field.chunk().await {
-                Ok(Some(chunk)) => {
-                    if let Err(error) = writer.write_all(&chunk).await {
-                        log::warn!(
-                            "[lan-upload] Failed to write chunk path={} error={}",
-                            dest_path.display(),
-                            error
-                        );
-                        upload_ok = false;
-                        break;
-                    }
-                }
-                Ok(None) => break,
-                Err(error) => {
-                    log::warn!(
-                        "[lan-upload] Failed to read upload chunk path={} error={}",
-                        dest_path.display(),
-                        error
-                    );
-                    upload_ok = false;
-                    break;
-                }
-            }
-        }
-
-        if upload_ok {
-            if let Err(error) = writer.flush().await {
-                log::warn!(
-                    "[lan-upload] Failed to flush path={} error={}",
-                    dest_path.display(),
-                    error
-                );
-                upload_ok = false;
-            }
-        }
-
-        if upload_ok {
-            uploaded_count += 1;
-        } else {
-            // 半截文件不要留在共享目录里。
-            let _ = tokio::fs::remove_file(&dest_path).await;
         }
     }
 
@@ -345,4 +309,142 @@ async fn ftp_upload_handler(
 
 fn get_unique_path(path: &Path) -> PathBuf {
     unique_path_with_index(path, 1, "file", None, None)
+}
+
+/// FORK-MODIFICATION 2026-12-01（批次 95，上游 #656）：上传目标的**原子**创建。
+///
+/// `create_new` 在 Windows 上映射到 `CREATE_NEW`、在 POSIX 上映射到 `O_CREAT|O_EXCL`，
+/// 两者在目标已存在时都会失败 —— 所以：
+/// - 绝不覆盖已有文件；
+/// - 目标是一个（哪怕悬空的）符号链接时也失败，绝不会跟随软链把内容写到别处。
+///
+/// 名字抢不到（有人抢先建了同名文件）就换下一个候选名，最多试 16 次。
+async fn create_unique_upload_file(target: &Path) -> std::io::Result<(PathBuf, tokio::fs::File)> {
+    let mut last_error = None;
+
+    for _ in 0..16 {
+        let candidate = get_unique_path(target);
+        match tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+            .await
+        {
+            Ok(file) => return Ok((candidate, file)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                last_error = Some(error);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+
+    Err(last_error.unwrap_or_else(|| std::io::Error::other("No free upload file name")))
+}
+
+/// 把上传流写进一个**独占创建**的新文件。
+///
+/// 写失败时把半截文件删掉，不留在共享目录里。
+async fn save_upload_stream<ChunkStream, ChunkError>(
+    target: &Path,
+    chunks: ChunkStream,
+) -> std::io::Result<PathBuf>
+where
+    ChunkStream: Stream<Item = Result<Bytes, ChunkError>>,
+    ChunkError: std::fmt::Display,
+{
+    let (path, file) = create_unique_upload_file(target).await?;
+    let mut writer = tokio::io::BufWriter::with_capacity(UPLOAD_WRITE_BUFFER_BYTES, file);
+
+    match write_upload_chunks(&mut writer, chunks).await {
+        Ok(()) => Ok(path),
+        Err(error) => {
+            drop(writer);
+            // 半截文件不要留在共享目录里。
+            let _ = tokio::fs::remove_file(&path).await;
+            Err(error)
+        }
+    }
+}
+
+async fn write_upload_chunks<ChunkStream, ChunkError>(
+    writer: &mut tokio::io::BufWriter<tokio::fs::File>,
+    chunks: ChunkStream,
+) -> std::io::Result<()>
+where
+    ChunkStream: Stream<Item = Result<Bytes, ChunkError>>,
+    ChunkError: std::fmt::Display,
+{
+    let mut chunks = std::pin::pin!(chunks);
+
+    while let Some(chunk) = chunks.next().await {
+        let bytes = chunk.map_err(|error| std::io::Error::other(error.to_string()))?;
+        writer.write_all(&bytes).await?;
+    }
+
+    writer.flush().await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_util::stream;
+
+    fn chunk(text: &str) -> Result<Bytes, String> {
+        Ok(Bytes::from(text.to_string()))
+    }
+
+    #[tokio::test]
+    async fn upload_is_written_chunk_by_chunk() {
+        let temp = tempfile::tempdir().unwrap();
+        let target = temp.path().join("photo.jpg");
+
+        let saved = save_upload_stream(&target, stream::iter(vec![chunk("ab"), chunk("cd")]))
+            .await
+            .unwrap();
+
+        assert_eq!(saved, target);
+        assert_eq!(std::fs::read(&target).unwrap(), b"abcd");
+    }
+
+    #[tokio::test]
+    async fn upload_never_overwrites_an_existing_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let target = temp.path().join("photo.jpg");
+        std::fs::write(&target, b"existing").unwrap();
+
+        let saved = save_upload_stream(&target, stream::iter(vec![chunk("new")]))
+            .await
+            .unwrap();
+
+        assert_eq!(std::fs::read(&target).unwrap(), b"existing");
+        assert_eq!(saved, temp.path().join("photo (1).jpg"));
+        assert_eq!(std::fs::read(&saved).unwrap(), b"new");
+    }
+
+    #[tokio::test]
+    async fn failed_upload_removes_the_partial_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let target = temp.path().join("photo.jpg");
+        let chunks = stream::iter(vec![chunk("ab"), Err("connection lost".to_string())]);
+
+        assert!(save_upload_stream(&target, chunks).await.is_err());
+        assert!(!target.exists());
+    }
+
+    /// 独占创建不能跟随符号链接：悬空软链也不该被写到别处。
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn upload_does_not_write_through_a_dangling_symlink() {
+        let temp = tempfile::tempdir().unwrap();
+        let outside = temp.path().join("outside.txt");
+        let share = temp.path().join("share");
+        std::fs::create_dir_all(&share).unwrap();
+        std::os::unix::fs::symlink(&outside, share.join("photo.jpg")).unwrap();
+
+        save_upload_stream(&share.join("photo.jpg"), stream::iter(vec![chunk("new")]))
+            .await
+            .unwrap();
+
+        assert!(!outside.exists());
+    }
 }

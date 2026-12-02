@@ -100,6 +100,46 @@ describe('reorderFavoritesByDrop', () => {
 
     expect(reorderFavoritesByDrop(favorites, '/missing', '/a', 'before')).toBe(favorites);
   });
+
+  it('reorders two uncategorized favorites when legacy data omits categoryId', () => {
+    // 老数据里 categoryId 可能整个字段缺失（读出来是 undefined），而不是 null。
+    // 若直接用 !== 比较，null !== undefined 会把两条「未分类」判成不同分类，
+    // 拖拽排序就静默失效 —— 不报错、界面也没反应。
+    const favorites = [
+      {
+        path: '/a',
+        addedAt: 1,
+        isFile: false,
+      } as FavoriteItem,
+      {
+        path: '/b',
+        addedAt: 1,
+        isFile: false,
+      } as FavoriteItem,
+      {
+        path: '/c',
+        addedAt: 1,
+        isFile: false,
+      } as FavoriteItem,
+    ];
+
+    const next = reorderFavoritesByDrop(favorites, '/a', '/c', 'before');
+
+    expect(next.map(item => item.path)).toEqual(['/b', '/a', '/c']);
+  });
+
+  it('still refuses to move a favorite across categories when one side has no categoryId', () => {
+    const favorites = [
+      {
+        path: '/a',
+        addedAt: 1,
+        isFile: false,
+      } as FavoriteItem,
+      createFavorite('/b', 'cat-1'),
+    ];
+
+    expect(reorderFavoritesByDrop(favorites, '/a', '/b', 'before')).toBe(favorites);
+  });
 });
 
 describe('reorderFavoriteCategoriesByDrop', () => {

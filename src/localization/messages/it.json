@@ -768,6 +768,7 @@
         "openSettings": "Remote settings",
         "connect": "Connect",
         "netdisk": "Dischi cloud",
+        "network": "Unità di rete",
         "netdiskDescription": "Accedi a Baidu Netdisk, Quark Drive o Aliyun Drive dalla finestra incorporata. Le credenziali sono cifrate con Windows DPAPI e non lasciano mai questo computer.",
         "remoteSection": "Connessioni remote",
         "remoteDescription": "Salva qui le connessioni FTP, FTPS e SFTP. Le credenziali sono cifrate con Windows DPAPI e non lasciano mai questo computer.",
@@ -780,6 +781,8 @@
         "editConnection": "Edit this connection",
         "homeEmpty": "Nessun disco cloud o connessione remota configurata."
       },
+      "networkDescription": "Gestisci le unità di rete mappate",
+      "emptyNetwork": "Nessuna unità di rete è ancora stata mappata",
       "trustedHosts": {
         "title": "Trusted hosts",
         "description": "Host keys you have confirmed. Remote directories only open after you trust the server here.",
@@ -1190,6 +1193,11 @@
   "video": "Video",
   "drive": "Unità",
   "drives": "Unità",
+  "drivesEmpty": "Nessuna unità disponibile",
+  "personalProfile": "Profilo personale",
+  "personalProfileEmpty": "Nessuna cartella personale",
+  "personalProfileSetTarget": "Imposta destinazione",
+  "personalProfileCustomize": "Personalizza cartella personale",
   "locations": "Località",
   "reset": "Reimposta",
   "resetAll": "Reimposta tutto",
@@ -2108,6 +2116,7 @@
     "statsUnreadable": "illeggibile"
   },
   "mapNetworkDrive": "Map network drive",
+  "networkDrives": "Unità di rete",
   "mapNetworkDriveDescription": "Map a network share to a drive letter. Once it is mounted it shows up in the drive list on the left.",
   "networkDriveLetter": "Drive letter",
   "networkDriveLetterPlaceholder": "Auto",

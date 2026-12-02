@@ -768,6 +768,7 @@
         "openSettings": "Remote settings",
         "connect": "Connect",
         "netdisk": "Bulut diskleri",
+        "network": "Ağ sürücüleri",
         "netdiskDescription": "Gömülü pencerede Baidu Netdisk, Quark Drive veya Aliyun Drive hesabınıza giriş yapın. Kimlik bilgileri Windows DPAPI ile şifrelenir ve bu bilgisayardan hiç çıkmaz.",
         "remoteSection": "Uzak bağlantılar",
         "remoteDescription": "FTP, FTPS ve SFTP bağlantılarını burada kaydedin. Kimlik bilgileri Windows DPAPI ile şifrelenir ve bu bilgisayardan hiç çıkmaz.",
@@ -780,6 +781,8 @@
         "editConnection": "Edit this connection",
         "homeEmpty": "Henüz bulut diski veya uzak bağlantı yapılandırılmadı."
       },
+      "networkDescription": "Eşlenmiş ağ sürücülerini yönet",
+      "emptyNetwork": "Henüz ağ sürücüsü eşlenmedi",
       "trustedHosts": {
         "title": "Trusted hosts",
         "description": "Host keys you have confirmed. Remote directories only open after you trust the server here.",
@@ -1190,6 +1193,11 @@
   "video": "Video",
   "drive": "Sürmek",
   "drives": "Sürücüler",
+  "drivesEmpty": "Kullanılabilir sürücü yok",
+  "personalProfile": "Kişisel profil",
+  "personalProfileEmpty": "Kişisel klasör yok",
+  "personalProfileSetTarget": "Hedefi ayarla",
+  "personalProfileCustomize": "Kişisel klasörü özelleştir",
   "locations": "Yerler",
   "reset": "Sıfırla",
   "resetAll": "Tümünü sıfırla",
@@ -2108,6 +2116,7 @@
     "statsUnreadable": "okunamıyor"
   },
   "mapNetworkDrive": "Map network drive",
+  "networkDrives": "Ağ sürücüsü",
   "mapNetworkDriveDescription": "Map a network share to a drive letter. Once it is mounted it shows up in the drive list on the left.",
   "networkDriveLetter": "Drive letter",
   "networkDriveLetterPlaceholder": "Auto",

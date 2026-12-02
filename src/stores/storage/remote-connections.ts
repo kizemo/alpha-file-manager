@@ -180,6 +180,19 @@ const NETDISK_PROTOCOL_LABELS: Record<string, string> = {
   onedrive_pan: 'OneDrive',
 };
 
+/**
+ * 远程设置分类里的分区（2026-12-02 起是三个）。
+ *
+ * - `netdisk` —— 网盘（百度 / 夸克 / 阿里云盘 / OneDrive）
+ * - `remote` —— FTP / FTPS / SFTP 这类协议连接
+ * - `network` —— 网络驱动器（映射成盘符的局域网共享）
+ *
+ * **定义放在 store 里**，因为「待处理的分区请求」本来就住在这儿；
+ * 设置页的 `categories/remote/sections.ts` 把它原样再导出给界面用
+ * （**类型导入**，编译期就被抹掉，运行期不会把 store 拖进那个纯工具模块）。
+ */
+export type RemoteSection = 'netdisk' | 'remote' | 'network';
+
 export const useRemoteConnectionsStore = defineStore('remoteConnections', () => {
   const userPathsStore = useUserPathsStore();
 
@@ -263,26 +276,46 @@ export const useRemoteConnectionsStore = defineStore('remoteConnections', () => 
   }
 
   /**
-   * 「请把远程分类切到某个分区」的一次性请求（2026-11-08）。
+   * 「请把远程分类切到某个分区」的一次性请求（2026-11-08；2026-12-02 扩到三个分区）。
    *
    * 需求来源：位置页（主页）底部新增了「网盘」「远程连接」两个入口，
-   * 点它们要直接落到设置页远程分类的**对应标签**上。
+   * 点它们要直接落到设置页远程分类的**对应标签**上；
+   * 2026-12-02 又多了一个来源 —— 导航栏「远程」悬停面板里的「网络驱动器」那一行。
    *
    * 设置页的**顶层**分类由 `openSettingsTab('remote')` 负责，
-   * 但那一层只认得到「远程」这个分类，认不到分类内部的「网盘 / 远程连接」两个标签，
-   * 所以这里补一个瞬态值。
+   * 但那一层只认得到「远程」这个分类，认不到分类内部的「网盘 / 远程连接 / 网络驱动器」
+   * 三个标签，所以这里补一个瞬态值。
    *
    * 与 `pendingEditId` / `pendingCreate` 同理：**消费即清空**，
    * 否则用户下次自己进这一页，会被莫名其妙地拽回某个标签。
    */
-  const pendingSection = ref<'netdisk' | 'remote' | null>(null);
+  const pendingSection = ref<RemoteSection | null>(null);
 
-  function requestRemoteSection(section: 'netdisk' | 'remote'): void {
+  /**
+   * 分区请求的**计数**（2026-12-02）。
+   *
+   * 为什么不能只靠 `pendingSection` 这个值：`pendingSection` 是值，
+   * watch 只在值**变化**时才触发。而「设置页已经开着在「远程」分类上，
+   * 用户又从别处点了一次「切到网络驱动器」」这条路上，请求到的分区
+   * 可能与上一次**完全相同** —— 值没变 ⇒ watch 不触发 ⇒ 这次请求被静默丢掉，
+   * 用户点了入口却什么都没发生。
+   *
+   * 计数每次请求必变，于是「有没有新请求」变成恒真可判的事：
+   * 消费方 watch **计数**，而不是 watch 值。
+   *
+   * ⚠️ **「消费即清空」的语义不变**：`pendingSection` 仍然只被消费一次，
+   * 计数只是「有新请求了」这根信号线 —— 用户下次自己进这一页，
+   * 仍然不会被拽回某个标签。
+   */
+  const sectionRequestCount = ref(0);
+
+  function requestRemoteSection(section: RemoteSection): void {
     pendingSection.value = section;
+    sectionRequestCount.value += 1;
   }
 
   /** 取走一次分区请求。取走即清空。 */
-  function consumeRemoteSection(): 'netdisk' | 'remote' | null {
+  function consumeRemoteSection(): RemoteSection | null {
     const section = pendingSection.value;
     pendingSection.value = null;
     return section;
@@ -1072,6 +1105,8 @@ export const useRemoteConnectionsStore = defineStore('remoteConnections', () => 
     pendingEditId,
     pendingCreate,
     pendingSection,
+    // FORK-MODIFICATION 2026-12-02：分区请求的计数（让已挂载的设置页也能响应新请求）。
+    sectionRequestCount,
 
     init,
     loadStorageData,

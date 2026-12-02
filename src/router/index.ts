@@ -6,7 +6,7 @@ import { createRouter, createWebHistory } from 'vue-router';
 import type { RouteRecordRaw } from 'vue-router';
 import { markNavigatorLayoutResetPending } from '@/modules/navigator/components/info-panel/composables/use-info-panel-layout';
 import {
-  routes, homeRoute, quickViewRoute, printViewRoute, extensionPageRoute,
+  routes, homeRoute, quickViewRoute, printViewRoute, extensionPageRoute, extensionsRoute,
 } from './routes';
 
 // FORK-MODIFICATION 2026-12-03：根路径重定向到导航器。
@@ -19,7 +19,15 @@ const rootRedirectRoute: RouteRecordRaw = {
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
-  routes: [rootRedirectRoute, ...routes, homeRoute, extensionPageRoute, quickViewRoute, printViewRoute],
+  routes: [
+    rootRedirectRoute,
+    ...routes,
+    homeRoute,
+    extensionsRoute,
+    extensionPageRoute,
+    quickViewRoute,
+    printViewRoute,
+  ],
 });
 
 router.beforeEach((to, from) => {

@@ -3,8 +3,8 @@
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 use crate::utils::{
-    delete_path_to_trash, minimize_delete_paths, normalize_path,
-    source_and_destination_same_directory, unique_path_with_index,
+    delete_path_to_trash, minimize_delete_paths, normalize_path, path_entry_exists,
+    remove_dir_or_file, source_and_destination_same_directory, unique_path_with_index,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -97,11 +97,30 @@ fn copy_symlink(source: &Path, dest: &Path) -> std::io::Result<()> {
     }
     #[cfg(windows)]
     {
+        use std::os::windows::fs::FileTypeExt;
+
         let meta = fs::symlink_metadata(source)?;
-        if meta.is_dir() {
-            std::os::windows::fs::symlink_dir(&target, dest)
-        } else {
-            std::os::windows::fs::symlink_file(&target, dest)
+        if !meta.file_type().is_symlink_dir() {
+            return std::os::windows::fs::symlink_file(&target, dest);
+        }
+
+        // FORK-MODIFICATION 2026-12-01（批次 95，上游 #656）：建目录型符号链接失败时
+        // 回退到**目录联接**（junction）。
+        //
+        // 为什么：Windows 上建符号链接要 SeCreateSymbolicLinkPrivilege（开发者模式
+        // 或管理员），普通用户会拿到 1314。没有这个权限时，上游的旧行为是把**目标
+        // 目录的内容整个复制过去** —— 链接没了，链接关系也丢了。目录联接不需要这个
+        // 权限，于是它成了保住「链接语义」的兜底。
+        match std::os::windows::fs::symlink_dir(&target, dest) {
+            Err(error) if symlink_create_failed_use_file_copy_instead(&error) => {
+                let absolute_target = match source.parent() {
+                    Some(parent) if target.is_relative() => parent.join(&target),
+                    _ => target.clone(),
+                };
+                crate::link_operations::create_junction(&absolute_target, dest, true)
+                    .map_err(|_| error)
+            }
+            result => result,
         }
     }
     #[cfg(not(any(unix, windows)))]
@@ -722,12 +741,62 @@ pub async fn check_conflicts(
         .map_err(|_| "Conflict check task failed".to_string())
 }
 
-fn remove_dir_or_file(path: &Path) -> Result<(), String> {
-    if path.is_dir() {
-        fs::remove_dir_all(path).map_err(|error| error.to_string())
-    } else {
-        fs::remove_file(path).map_err(|error| error.to_string())
+// FORK-MODIFICATION 2026-12-01（批次 95，上游 #656）：移植上游 `440a8b42` 的
+// 「覆盖会删源」守卫。
+//
+// 要防的是这一串：把 `A/x` 复制 / 移动到 `A`（目标是源的祖先），而冲突策略是
+// 「覆盖」—— 先把目标删掉再写。而目标 `A` **装着源 `A/x`** ⇒ 源被自己删掉了，
+// 数据没了。旧实现只判断「源和目标是不是同一个目录」，没判断「目标是不是源的
+// 祖先」，于是这条路径畅通无阻。
+
+/// 条目（不含它自己）解析到的真实路径。
+///
+/// 符号链接按「链接本身所在的位置」算（`parent.canonicalize().join(name)`），
+/// 不跟到目标去 —— 否则「链接指向源自己」这种环就看不出来了。
+fn resolved_entry_path(path: &Path) -> Option<PathBuf> {
+    let is_symlink = fs::symlink_metadata(path)
+        .map(|metadata| metadata.file_type().is_symlink())
+        .unwrap_or(false);
+
+    if !is_symlink {
+        if let Ok(canonical_path) = path.canonicalize() {
+            return Some(canonical_path);
+        }
     }
+
+    let parent = path.parent()?;
+    let name = path.file_name()?;
+    Some(parent.canonicalize().ok()?.join(name))
+}
+
+/// 「用覆盖策略处理这个目标」会不会把**源**删掉。
+fn replace_would_remove_source(source: &Path, dest: &Path) -> bool {
+    let (Some(source_entry), Some(dest_entry)) =
+        (resolved_entry_path(source), resolved_entry_path(dest))
+    else {
+        return false;
+    };
+
+    if source_entry.starts_with(&dest_entry) {
+        return true;
+    }
+
+    matches!(
+        (source.canonicalize(), dest.canonicalize()),
+        (Ok(source_target), Ok(dest_target)) if source_target == dest_target
+    )
+}
+
+/// 覆盖前先确认「源还在」；会被删掉就拒绝这次操作。
+fn ensure_replace_keeps_source(source: &Path, dest: &Path) -> Result<(), String> {
+    if replace_would_remove_source(source, dest) {
+        return Err(format!(
+            "Cannot replace {}: it is or contains the item being transferred",
+            dest.display()
+        ));
+    }
+
+    Ok(())
 }
 
 fn is_dir_empty(path: &Path) -> bool {
@@ -893,9 +962,12 @@ fn copy_merge(
                     *skipped_count += 1;
                     Ok(())
                 }
-                ConflictResolution::Replace => copy_file_resilient(source, dest)
-                    .map(|_| ())
-                    .map_err(|error| error.to_string()),
+                ConflictResolution::Replace => {
+                    ensure_replace_keeps_source(source, dest)?;
+                    copy_file_resilient(source, dest)
+                        .map(|_| ())
+                        .map_err(|error| error.to_string())
+                }
                 ConflictResolution::AutoRename => {
                     let parent = dest.parent().ok_or("No parent directory")?;
                     let name = dest.file_name().ok_or("Invalid destination file name")?;
@@ -913,6 +985,7 @@ fn copy_merge(
                     Ok(())
                 }
                 ConflictResolution::Replace => {
+                    ensure_replace_keeps_source(source, dest)?;
                     fs::remove_dir_all(dest).map_err(|error| error.to_string())?;
                     copy_file_resilient(source, dest)
                         .map(|_| ())
@@ -950,6 +1023,7 @@ fn copy_merge(
                 Ok(())
             }
             ConflictResolution::Replace => {
+                ensure_replace_keeps_source(source, dest)?;
                 remove_dir_or_file(dest)?;
                 fs::create_dir_all(dest).map_err(|error| error.to_string())?;
                 for entry in fs::read_dir(source).map_err(|error| error.to_string())? {
@@ -1026,6 +1100,7 @@ fn move_merge(
                     Ok(())
                 }
                 ConflictResolution::Replace => {
+                    ensure_replace_keeps_source(source, dest)?;
                     remove_dir_or_file(dest)?;
                     try_rename_or_copy_delete(source, dest)
                 }
@@ -1044,6 +1119,7 @@ fn move_merge(
                     Ok(())
                 }
                 ConflictResolution::Replace => {
+                    ensure_replace_keeps_source(source, dest)?;
                     fs::remove_dir_all(dest).map_err(|error| error.to_string())?;
                     try_rename_or_copy_delete(source, dest)
                 }
@@ -1068,6 +1144,7 @@ fn move_merge(
                 Ok(())
             }
             ConflictResolution::Replace => {
+                ensure_replace_keeps_source(source, dest)?;
                 remove_dir_or_file(dest)?;
                 fs::create_dir_all(dest).map_err(|error| error.to_string())?;
                 for entry in fs::read_dir(source).map_err(|error| error.to_string())? {
@@ -1251,7 +1328,9 @@ pub(crate) fn copy_items_impl(
                         continue;
                     }
                     ConflictResolution::Replace => {
-                        if let Err(error) = remove_dir_or_file(&initial_dest) {
+                        if let Err(error) = ensure_replace_keeps_source(source, &initial_dest)
+                            .and_then(|()| remove_dir_or_file(&initial_dest))
+                        {
                             failed_count += 1;
                             last_error = Some(error);
                             report_progress_for_item(progress, index, total, &detail, false);
@@ -1590,7 +1669,9 @@ pub(crate) fn move_items_impl(
                     continue;
                 }
                 ConflictResolution::Replace => {
-                    if let Err(error) = remove_dir_or_file(&dest_path) {
+                    if let Err(error) = ensure_replace_keeps_source(source, &dest_path)
+                        .and_then(|()| remove_dir_or_file(&dest_path))
+                    {
                         failed_count += 1;
                         last_error = Some(error);
                         report_progress_for_item(progress, index, total, &detail, false);
@@ -2492,6 +2573,29 @@ fn rename_without_conflict(source: &Path, dest: &Path) -> FileOperationResult {
     }
 }
 
+// FORK-MODIFICATION 2026-12-01（批次 95，上游 #656）：移植上游 `440a8b42` 的
+// `validate_item_name`。
+//
+// 要拦的是「名字里带路径」：改名 / 新建时给的其实不是**一个名字**，而是一条路径。
+// `../a.txt`、`sub/a.txt`、`C:a.txt`、`.`、`..` 都会被当成普通名字收下，
+// 于是操作跑到了**父目录之外** —— 用户以为改的是当前目录里的文件，
+// 实际动的是别处。
+fn validate_item_name(name: &str) -> Result<(), String> {
+    if name.is_empty() {
+        return Err("Name cannot be empty".to_string());
+    }
+
+    if name.contains('/') || name.contains('\\') {
+        return Err("Name contains invalid path separators".to_string());
+    }
+
+    let mut components = Path::new(name).components();
+    match (components.next(), components.next()) {
+        (Some(std::path::Component::Normal(_)), None) => Ok(()),
+        _ => Err(format!("Invalid name: {name}")),
+    }
+}
+
 /// 重命名一个文件或文件夹。
 ///
 /// FORK-MODIFICATION（批次 87，上游 #580）：改前用 `dest_path.exists()` 一刀切拒绝，
@@ -2501,6 +2605,10 @@ fn rename_without_conflict(source: &Path, dest: &Path) -> FileOperationResult {
 #[tauri::command]
 pub fn rename_item(source_path: String, new_name: String) -> FileOperationResult {
     let source = Path::new(&source_path);
+
+    if let Err(error) = validate_item_name(&new_name) {
+        return rename_rejected(error);
+    }
 
     if !source.exists() {
         return rename_rejected(format!("Source path does not exist: {source_path}"));
@@ -2562,7 +2670,9 @@ pub fn delete_items(paths: Vec<String>, use_trash: bool) -> FileOperationResult 
     for path_str in &paths {
         let path = Path::new(path_str);
 
-        if !path.exists() {
+        // FORK-MODIFICATION 2026-12-01（批次 95，上游 #656）：用「条目存在」而不是
+        // 「路径可达」—— 悬空的符号链接也算存在（链接本身还在）。
+        if !path_entry_exists(path) {
             failed_count += 1;
             last_error = Some(format!("Path does not exist: {}", path_str));
             continue;
@@ -2571,10 +2681,11 @@ pub fn delete_items(paths: Vec<String>, use_trash: bool) -> FileOperationResult 
         let result = if use_trash {
             // FORK-MODIFICATION 2026-10-20：见 `utils.rs` 的「回收站可用性」区块。
             delete_path_to_trash(path, path_str)
-        } else if path.is_dir() {
-            fs::remove_dir_all(path).map_err(|error| error.to_string())
         } else {
-            fs::remove_file(path).map_err(|error| error.to_string())
+            // FORK-MODIFICATION 2026-12-01（批次 95，上游 #656）：符号链接**只删链接
+            // 本身**。旧实现用 `path.is_dir()` 判断 —— 它会跟随链接，于是「指向目录的
+            // 符号链接」被当成真目录，`remove_dir_all` 把**目标目录里的内容**删掉了。
+            remove_dir_or_file(path)
         };
 
         match result {
@@ -2637,21 +2748,12 @@ pub fn create_item(
 ) -> FileOperationResult {
     let trimmed_name = name.trim();
 
-    if trimmed_name.is_empty() {
+    // FORK-MODIFICATION 2026-12-01（批次 95，上游 #656）：空名 / 带路径分隔符的
+    // 名字之外，还要拦住 `.`、`..`、`C:a` 这类「其实是一条路径」的名字。
+    if let Err(error) = validate_item_name(trimmed_name) {
         return FileOperationResult {
             success: false,
-            error: Some("Name cannot be empty".to_string()),
-            copied_count: None,
-            failed_count: None,
-            skipped_count: None,
-            moved_paths: Vec::new(),
-        };
-    }
-
-    if trimmed_name.contains('/') || trimmed_name.contains('\\') {
-        return FileOperationResult {
-            success: false,
-            error: Some("Name contains invalid path separators".to_string()),
+            error: Some(error),
             copied_count: None,
             failed_count: None,
             skipped_count: None,
@@ -3264,7 +3366,9 @@ mod tests {
         assert_eq!(read_file(&source), b"same");
     }
 
-    #[cfg(unix)]
+    // FORK-MODIFICATION 2026-12-01（批次 95，上游 #655）：上游把这条从 `unix` 收窄到
+    // `linux` —— macOS 默认是大小写不敏感的卷，这条断言的前提不成立。
+    #[cfg(target_os = "linux")]
     #[test]
     fn rename_item_rejects_a_different_case_entry_on_a_case_sensitive_volume() {
         let temp = tempdir().unwrap();
@@ -3434,5 +3538,223 @@ mod tests {
         assert_eq!(read_file(&source), b"lower");
         assert_eq!(read_file(&dest), b"upper");
         assert_no_temporary_rename_files(temp.path());
+    }
+}
+
+// FORK-MODIFICATION 2026-12-01（批次 95，上游 #656）：本轮补的三组守卫单测。
+//
+// 这批用例锁的是三条「会丢数据」的路：
+// 1. `validate_item_name`：名字里带路径 ⇒ 操作跑到父目录之外；
+// 2. `ensure_replace_keeps_source`：覆盖策略先删目标 ⇒ 目标装着源 ⇒ 源被自己删掉；
+// 3. `copy_symlink`：复制符号链接必须保住链接本身（旧行为是把目标内容复制成普通目录）。
+//
+// 判据都带鉴别力：把被测行为退回去时断言必须变红。
+#[cfg(test)]
+mod batch95_tests {
+    use super::{
+        copy_symlink, ensure_replace_keeps_source, replace_would_remove_source,
+        validate_item_name,
+    };
+    use std::fs;
+    use std::path::Path;
+
+    /// 建目录型符号链接；本机不允许建链接时返回 `None`（调用方跳过断言）。
+    fn try_symlink_dir(target: &Path, link: &Path) -> Option<()> {
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(target, link).ok()?;
+            Some(())
+        }
+        #[cfg(windows)]
+        {
+            std::os::windows::fs::symlink_dir(target, link).ok()?;
+            Some(())
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = (target, link);
+            None
+        }
+    }
+
+    /// 建文件型符号链接；本机不允许建链接时返回 `None`（调用方跳过断言）。
+    fn try_symlink_file(target: &Path, link: &Path) -> Option<()> {
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(target, link).ok()?;
+            Some(())
+        }
+        #[cfg(windows)]
+        {
+            std::os::windows::fs::symlink_file(target, link).ok()?;
+            Some(())
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = (target, link);
+            None
+        }
+    }
+
+    // ---------- T1：名字里带路径必须被拒 ----------
+
+    #[test]
+    fn validate_item_name_accepts_plain_names() {
+        assert!(validate_item_name("report.txt").is_ok());
+        assert!(validate_item_name("中文 名字.txt").is_ok());
+        assert!(validate_item_name(".hidden").is_ok());
+        assert!(validate_item_name("a..b").is_ok());
+    }
+
+    #[test]
+    fn validate_item_name_rejects_path_like_names() {
+        for bad in ["", ".", "..", "../escape.txt", "sub/file.txt", "sub\\file.txt"] {
+            assert!(
+                validate_item_name(bad).is_err(),
+                "名字 {bad:?} 里带着路径，必须被拒绝"
+            );
+        }
+    }
+
+    /// Windows 上的盘符前缀（`C:a.txt`）也是「跑出当前目录」的一种写法。
+    #[cfg(windows)]
+    #[test]
+    fn validate_item_name_rejects_a_windows_drive_prefix() {
+        assert!(validate_item_name("C:a.txt").is_err());
+        assert!(validate_item_name("C:\\a.txt").is_err());
+    }
+
+    // ---------- T3：覆盖不能把源删掉 ----------
+
+    #[test]
+    fn replacing_an_ancestor_of_the_source_is_refused() {
+        let temp = tempfile::tempdir().unwrap();
+        let ancestor = temp.path().join("ancestor");
+        let source = ancestor.join("payload.txt");
+        fs::create_dir_all(&ancestor).unwrap();
+        fs::write(&source, b"payload").unwrap();
+
+        assert!(
+            replace_would_remove_source(&source, &ancestor),
+            "目标是源的祖先 ⇒ 覆盖会先删掉目标目录 ⇒ 源被自己删掉"
+        );
+        let error = ensure_replace_keeps_source(&source, &ancestor).unwrap_err();
+        assert!(
+            error.contains("contains the item being transferred"),
+            "错误信息要说清原因：{error}"
+        );
+        assert!(source.exists(), "被拒绝之后源必须还在");
+    }
+
+    #[test]
+    fn replacing_an_unrelated_target_is_allowed() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("source.txt");
+        let dest = temp.path().join("dest.txt");
+        fs::write(&source, b"source").unwrap();
+        fs::write(&dest, b"dest").unwrap();
+
+        assert!(!replace_would_remove_source(&source, &dest));
+        assert!(ensure_replace_keeps_source(&source, &dest).is_ok());
+    }
+
+    #[test]
+    fn replacing_an_alias_of_the_source_is_refused() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("payload.txt");
+        fs::write(&source, b"payload").unwrap();
+        let alias = temp.path().join("alias.txt");
+        let Some(()) = try_symlink_file(&source, &alias) else {
+            eprintln!("本机不允许创建符号链接，跳过该断言");
+            return;
+        };
+
+        assert!(
+            replace_would_remove_source(&source, &alias),
+            "目标是源的别名 ⇒ 覆盖它等于删掉源"
+        );
+        assert!(ensure_replace_keeps_source(&source, &alias).is_err());
+        assert!(source.exists(), "被拒绝之后源必须还在");
+    }
+
+    // ---------- T4：复制符号链接要保住链接本身 ----------
+
+    #[test]
+    fn copying_a_directory_symlink_keeps_the_link() {
+        let temp = tempfile::tempdir().unwrap();
+        let target = temp.path().join("target");
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join("inside.txt"), b"inside").unwrap();
+        let link = temp.path().join("link");
+        let Some(()) = try_symlink_dir(&target, &link) else {
+            eprintln!("本机不允许创建符号链接，跳过该断言");
+            return;
+        };
+
+        let dest = temp.path().join("copied");
+        copy_symlink(&link, &dest).expect("copy directory symlink");
+
+        let metadata = fs::symlink_metadata(&dest).unwrap();
+        assert!(
+            metadata.file_type().is_symlink(),
+            "复制目录符号链接必须保住链接本身，不能把目标内容复制成普通目录"
+        );
+        assert_eq!(
+            fs::canonicalize(&dest).unwrap(),
+            fs::canonicalize(&link).unwrap(),
+            "副本必须仍然指向原目标目录"
+        );
+    }
+
+    #[test]
+    fn copying_a_file_symlink_keeps_the_link() {
+        let temp = tempfile::tempdir().unwrap();
+        let target = temp.path().join("payload.txt");
+        fs::write(&target, b"payload").unwrap();
+        let link = temp.path().join("link.txt");
+        let Some(()) = try_symlink_file(&target, &link) else {
+            eprintln!("本机不允许创建符号链接，跳过该断言");
+            return;
+        };
+
+        let dest = temp.path().join("copied.txt");
+        copy_symlink(&link, &dest).expect("copy file symlink");
+
+        let metadata = fs::symlink_metadata(&dest).unwrap();
+        assert!(
+            metadata.file_type().is_symlink(),
+            "复制文件符号链接必须保住链接本身"
+        );
+        assert_eq!(
+            fs::canonicalize(&dest).unwrap(),
+            fs::canonicalize(&link).unwrap(),
+            "副本必须仍然指向原文件"
+        );
+    }
+
+    /// 目录型符号链接建不出来时的兜底：目录联接（junction）也得是链接。
+    #[cfg(windows)]
+    #[test]
+    fn the_junction_fallback_still_produces_a_link() {
+        use std::os::windows::fs::FileTypeExt;
+
+        let temp = tempfile::tempdir().unwrap();
+        let target = temp.path().join("target");
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join("inside.txt"), b"inside").unwrap();
+        let link = temp.path().join("junction");
+
+        crate::link_operations::create_junction(&target, &link, true).expect("create junction");
+
+        let metadata = fs::symlink_metadata(&link).unwrap();
+        assert!(
+            metadata.file_type().is_symlink() || metadata.file_type().is_symlink_dir(),
+            "目录联接必须被识别成链接，不能是普通目录"
+        );
+        assert_eq!(
+            fs::canonicalize(&link).unwrap(),
+            fs::canonicalize(&target).unwrap(),
+            "联接必须指向目标目录"
+        );
     }
 }

@@ -228,6 +228,14 @@ they compare.
 | ![Dashboard quick access](docs/screenshots/afm-dashboard-hero-light-en.png) | **Quick Access** — favourites grouped by category, with thumbnails, sizes and relative times |
 | ![Dashboard cards](docs/screenshots/afm-dashboard-card-enrichment-en.png) | **Dashboard cards** — name, size and path on top, type and item count below, with drag, reorder and edit shortcuts on every card |
 
+### What changed in 4.0.4
+
+| | | |
+|---|---|---|
+| 📁 | **The personal folders on the Locations page now carry the same icons as the sidebar** — The icons on the Locations page were worked out from the path and the file extension, and the personal folders are real folders on disk, so every one of them ended up with the same generic folder icon: pictures, videos and music were impossible to tell apart. Each personal folder now brings the icon it has in the sidebar and on the start page, and a folder you gave an icon of your own keeps that icon |
+| ✏️ | **Personal folders on the Locations page can be customised** — Right-clicking a personal folder on the Locations page now opens the same editing dialog the sidebar's personal profile panel uses: the name, the folder it points at and the icon can all be changed there, and the change is the one the whole app sees. A personal folder can also be removed from there |
+| 🧭 | **"Set target" in the personal profile menu can be clicked again** — The personal profile panel in the left sidebar is a hover panel, and the right-click menu that belongs to it is drawn outside the panel. Moving the pointer towards the menu therefore counted as leaving the panel: the panel closed and took the menu with it, so the entry could never be reached. The panel now holds on for as long as its own menu is open, and closes as soon as the menu is done |
+
 ### What changed in 3.24.1
 
 | | | |

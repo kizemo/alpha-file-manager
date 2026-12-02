@@ -6,6 +6,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 <script setup lang="ts">
 import { computed, onMounted, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useRoute } from 'vue-router';
 import { SettingsHeader, SettingsContent, SettingsSearch, SettingsActions } from '@/modules/settings';
 import { usePageLayoutScrollRestoration } from '@/composables/use-page-layout-scroll-restoration';
 import { PageDefaultLayout } from '@/layouts';
@@ -16,6 +17,7 @@ import {
 } from '@/stores/runtime/scroll-restoration';
 
 const { t } = useI18n();
+const route = useRoute();
 const settingsStore = useSettingsStore();
 const scrollStore = useScrollRestorationStore();
 
@@ -39,6 +41,23 @@ watch(
       scrollStore.resetScrollNamespace('settings');
     }
   },
+);
+
+// FORK-MODIFICATION 2026-12-03：深链分类。
+// `/extensions` 重定向到 `/settings?settingsCategory=extensions` 之后，设置页据此
+// 选中「拓展功能」分类；搜索词必须一起清掉 —— 搜索态下分类组件是不渲染的
+// （settings/ui/view.vue 的 `v-if="!settingsStore.search"`）。
+watch(
+  () => route.query.settingsCategory,
+  (category) => {
+    const value = Array.isArray(category) ? category[0] : category;
+
+    if (!value) return;
+
+    settingsStore.clearSearch();
+    settingsStore.setRouteCategory(value);
+  },
+  { immediate: true },
 );
 </script>
 

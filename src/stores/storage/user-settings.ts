@@ -274,6 +274,12 @@ export const useUserSettingsStore = defineStore('userSettings', () => {
       showToolbarForExternalPaths: true,
     },
     userDirectories: {},
+    // FORK-MODIFICATION 2026-12-02：个人资料文件夹的显示顺序（存 directory id）。
+    // 这个字段必须出现在**默认对象**里：
+    // 允许键集合（buildAllowedUserSettingsStorageKeys）是从默认对象自动派生的，
+    // 默认对象里没有 ⇒ 读侧不认、写侧也存不进去。
+    // 空数组 = 还没拖过 = 沿用定义清单里的原始顺序。
+    userDirectoryOrder: [],
     infusion: {
       enabled: true,
       sameSettingsForAllPages: true,

@@ -14,10 +14,16 @@ import {
 } from '@tauri-apps/api/path';
 import type { Component } from 'vue';
 import normalizePath from '@/utils/normalize-path';
-import * as LucideIcons from '@lucide/vue';
+// FORK-MODIFICATION 2026-12-04：图标名单与解析函数搬到零 pinia 依赖的模块里，
+// 「位置」页的条目图标组件也要用同一套口径，不能再各自抄一份。
+import { getUserDirectoryIconComponent } from '@/utils/user-directory-icons';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import type { UserDirectoryCustomization, UserDirectoriesCustomizations } from '@/types/user-settings';
 import uniqueId from '@/utils/unique-id';
+// FORK-MODIFICATION 2026-12-02：个人资料文件夹的拖拽排序。
+// 引的是**零依赖的纯函数**（`personal-directory-order.ts` 顶部没有任何 import），
+// 不会把新的依赖拖进本文件已经很大的模块图。
+import { applyUserDirectoryOrder } from '../utils/personal-directory-order';
 
 export interface UserDirectory {
   id: string;
@@ -39,71 +45,11 @@ interface UserDirectoryDefinition {
   pathFn: () => Promise<string>;
 }
 
-export const userDirectoryIconNames = [
-  'HomeIcon',
-  'MonitorIcon',
-  'DownloadIcon',
-  'FileTextIcon',
-  'ImageIcon',
-  'VideoIcon',
-  'MusicIcon',
-  'FolderIcon',
-  'FolderOpenIcon',
-  'FileIcon',
-  'ArchiveIcon',
-  'BookIcon',
-  'BookmarkIcon',
-  'BoxIcon',
-  'BriefcaseIcon',
-  'CameraIcon',
-  'CloudIcon',
-  'CodeIcon',
-  'CoffeeIcon',
-  'CompassIcon',
-  'CpuIcon',
-  'DatabaseIcon',
-  'FilmIcon',
-  'GamepadIcon',
-  'GiftIcon',
-  'GlobeIcon',
-  'HeartIcon',
-  'InboxIcon',
-  'LayersIcon',
-  'LibraryIcon',
-  'MailIcon',
-  'MapIcon',
-  'MicIcon',
-  'PackageIcon',
-  'PaletteIcon',
-  'PenToolIcon',
-  'PhoneIcon',
-  'PieChartIcon',
-  'PrinterIcon',
-  'RadioIcon',
-  'RocketIcon',
-  'SaveIcon',
-  'ScissorsIcon',
-  'ServerIcon',
-  'SettingsIcon',
-  'ShieldIcon',
-  'ShoppingBagIcon',
-  'StarIcon',
-  'SunIcon',
-  'TerminalIcon',
-  'TruckIcon',
-  'TvIcon',
-  'UmbrellaIcon',
-  'UserIcon',
-  'WalletIcon',
-  'WifiIcon',
-  'ZapIcon',
-] as const;
-
-export type UserDirectoryIconName = typeof userDirectoryIconNames[number];
+export { userDirectoryIconNames } from '@/utils/user-directory-icons';
+export type { UserDirectoryIconName } from '@/utils/user-directory-icons';
 
 export function getIconComponent(iconName: string): Component {
-  const icons = LucideIcons as unknown as Record<string, Component>;
-  return icons[iconName] || LucideIcons.FolderIcon;
+  return getUserDirectoryIconComponent(iconName);
 }
 
 function isBuiltInDirectoryId(directoryId: string): boolean {
@@ -230,7 +176,10 @@ export function useUserDirectories() {
       });
     }
 
-    return directories;
+    // FORK-MODIFICATION 2026-12-02：按用户拖出来的顺序重排。
+    // 顺序存的是 directory id（`userSettings.userDirectoryOrder`）——
+    // 定义清单的原始顺序只是「没拖过」时的兜底。
+    return applyUserDirectoryOrder(directories, userSettingsStore.userSettings.userDirectoryOrder);
   }
 
   async function fetchUserDirectories() {
@@ -257,6 +206,21 @@ export function useUserDirectories() {
     (newCustomizations) => {
       if (defaultPathsInitialized) {
         userDirectories.value = buildUserDirectories(newCustomizations || {});
+      }
+    },
+    { deep: true },
+  );
+
+  // FORK-MODIFICATION 2026-12-02：顺序字段也要能刷新。
+  // 上面那个 watch 只盯 `userDirectories`（自定义内容），拖拽换序改的是
+  // `userDirectoryOrder`（另一个键）⇒ 不补这个 watch，拖完顺序根本不会变。
+  watch(
+    () => userSettingsStore.userSettings.userDirectoryOrder,
+    () => {
+      if (defaultPathsInitialized) {
+        userDirectories.value = buildUserDirectories(
+          userSettingsStore.userSettings.userDirectories || {},
+        );
       }
     },
     { deep: true },

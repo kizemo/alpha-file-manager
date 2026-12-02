@@ -805,6 +805,7 @@
         "openSettings": "Remote settings",
         "connect": "Connect",
         "netdisk": "Omrežni diski",
+        "network": "Omrežni diski",
         "netdiskDescription": "Prijavite se v Baidu Netdisk, Quark Drive ali Aliyun Drive v vgrajenem oknu. Poverilnice so šifrirane z Windows DPAPI in nikoli ne zapustijo tega računalnika.",
         "remoteSection": "Oddaljene povezave",
         "remoteDescription": "Tukaj shranjujte povezave FTP, FTPS in SFTP. Poverilnice so šifrirane z Windows DPAPI in nikoli ne zapustijo tega računalnika.",
@@ -817,6 +818,8 @@
         "editConnection": "Edit this connection",
         "homeEmpty": "Omrežni diski ali oddaljene povezave še niso nastavljeni."
       },
+      "networkDescription": "Upravljaj preslikane omrežne diske",
+      "emptyNetwork": "Omrežni diski še niso preslikani",
       "trustedHosts": {
         "title": "Trusted hosts",
         "description": "Host keys you have confirmed. Remote directories only open after you trust the server here.",
@@ -1227,6 +1230,11 @@
   "video": "Video",
   "drive": "Pogon",
   "drives": "Pogoni",
+  "drivesEmpty": "Na voljo ni pogonov",
+  "personalProfile": "Osebni profil",
+  "personalProfileEmpty": "Ni osebnih map",
+  "personalProfileSetTarget": "Nastavi cilj",
+  "personalProfileCustomize": "Prilagodi osebno mapo",
   "locations": "Lokacije",
   "reset": "Ponastavi",
   "resetAll": "Ponastavi vse",
@@ -2108,6 +2116,7 @@
     "statsUnreadable": "neberljivo"
   },
   "mapNetworkDrive": "Map network drive",
+  "networkDrives": "Omrežni disk",
   "mapNetworkDriveDescription": "Map a network share to a drive letter. Once it is mounted it shows up in the drive list on the left.",
   "networkDriveLetter": "Drive letter",
   "networkDriveLetterPlaceholder": "Auto",

@@ -169,8 +169,20 @@ export async function ensurePersonalDirectoryPaths(): Promise<Record<string, str
 // 条目构造
 // ---------------------------------------------------------------------------
 
-/** FORK-MODIFICATION：「位置」页分区条目需要 `location_group`，个人文件走新组 'personal' */
-export function createPersonalDirEntry(path: string, name: string): DirEntry {
+/**
+ * FORK-MODIFICATION：「位置」页分区条目需要 `location_group`，个人文件走新组 'personal'。
+ *
+ * `iconName` / `directoryId` 是 2026-12-04 用户需求加的：位置页的个人文件条目要和
+ * 侧栏 / 主页显示同一套语义图标，并能通过 `directoryId` 定位到那一份个人资料配置。
+ */
+export function createPersonalDirEntry(
+  path: string,
+  name: string,
+  options: {
+    iconName?: string | null;
+    directoryId?: string | null;
+  } = {},
+): DirEntry {
   const now = Date.now();
   return {
     name,
@@ -187,7 +199,17 @@ export function createPersonalDirEntry(path: string, name: string): DirEntry {
     is_symlink: false,
     is_hidden: false,
     location_group: 'personal',
+    icon_name: options.iconName ?? null,
+    personal_directory_id: options.directoryId ?? null,
   };
+}
+
+/**
+ * 个人资料目录 ID → 标题 i18n key。内置目录有（`userDirs.home` 等），
+ * 自定义目录（`custom:xxx`）没有 —— 编辑弹窗据此决定要不要显示占位标题。
+ */
+export function getPersonalDirectoryTitleKey(directoryId: string): string | undefined {
+  return personalDirectoryDefinitions.find(definition => definition.name === directoryId)?.titleKey;
 }
 
 /**
@@ -205,7 +227,7 @@ export function buildPersonalLocationEntries(
 ): DirEntry[] {
   const entries: DirEntry[] = [];
 
-  function pushEntry(rawPath: string, name: string): void {
+  function pushEntry(rawPath: string, name: string, iconName: string, directoryId: string): void {
     const normalizedPath = normalizePath(rawPath);
 
     if (!normalizedPath) {
@@ -216,7 +238,10 @@ export function buildPersonalLocationEntries(
       return; // 用户把手动添加的项指到同一个文件夹时不重复显示
     }
 
-    entries.push(createPersonalDirEntry(normalizedPath, name));
+    entries.push(createPersonalDirEntry(normalizedPath, name, {
+      iconName,
+      directoryId,
+    }));
   }
 
   function translateTitle(key: string): string {
@@ -240,7 +265,9 @@ export function buildPersonalLocationEntries(
     }
 
     const name = customization?.title?.trim() || translateTitle(definition.titleKey);
-    pushEntry(path, name);
+    // FORK-MODIFICATION 2026-12-04：图标与主页同口径（自定义图标优先，回落定义里的默认图标）。
+    const iconName = customization?.icon || definition.iconName;
+    pushEntry(path, name, iconName, definition.name);
   }
 
   // 主页「添加文件夹」产生的自定义项排在系统项之后，保持用户配置的原始顺序。
@@ -256,7 +283,8 @@ export function buildPersonalLocationEntries(
     }
 
     const name = customization.title?.trim() || path.split(/[\\/]/).pop() || path;
-    pushEntry(path, name);
+    // 自定义项没有默认图标，用户没选就是通用文件夹图标。
+    pushEntry(path, name, customization.icon || 'FolderIcon', id);
   }
 
   return entries;

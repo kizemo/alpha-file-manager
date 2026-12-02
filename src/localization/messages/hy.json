@@ -805,6 +805,7 @@
         "openSettings": "Remote settings",
         "connect": "Connect",
         "netdisk": "Կայան սեփական դիսկներ",
+        "network": "Ցանցուցային սարդիներ",
         "netdiskDescription": "Մտեք հեռվորդված պատուհանում Baidu Netdisk, Quark Drive կամ Aliyun Drive-ին։ Տվյալները գաղտնագրվում են Windows DPAPI-ով և երբեք չեն լքում այս սարքը։",
         "remoteSection": "Հեռակառուց կապեր",
         "remoteDescription": "Պահեցրու այստեղ FTP, FTPS և SFTP կապերը։ Տվյալները գաղտնագրվում են Windows DPAPI-ով և երբեք չեն լքում այս սարքը։",
@@ -817,6 +818,8 @@
         "editConnection": "Edit this connection",
         "homeEmpty": "Դեռ ոչ մի ամպային սկավառակ կամ հեռակառուց կապ կարգավորված չէ։"
       },
+      "networkDescription": "Կառավարել համապատասխանված ցանցուցային սարդիները",
+      "emptyNetwork": "Դեռ չեն համապատասխանվել ցանցուցային սարդիներ",
       "trustedHosts": {
         "title": "Trusted hosts",
         "description": "Host keys you have confirmed. Remote directories only open after you trust the server here.",
@@ -1227,6 +1230,11 @@
   "video": "Վիդեո",
   "drive": "Սկավառակ",
   "drives": "Սկավառակներ",
+  "drivesEmpty": "Սկավառակներ չեն հասանելի",
+  "personalProfile": "Անհատական պրոֆիլ",
+  "personalProfileEmpty": "Անհատական պանակներ չկան",
+  "personalProfileSetTarget": "Սահմանել թիրախը",
+  "personalProfileCustomize": "Անձնական պանակի հարմարեցնելը",
   "locations": "Տեղեր",
   "reset": "Վերականգնել",
   "resetAll": "Վերականգնել ամբողջը",
@@ -2108,6 +2116,7 @@
     "statsUnreadable": "չի կարող ընթերցվել"
   },
   "mapNetworkDrive": "Map network drive",
+  "networkDrives": "Ցանցուցային սարդի",
   "mapNetworkDriveDescription": "Map a network share to a drive letter. Once it is mounted it shows up in the drive list on the left.",
   "networkDriveLetter": "Drive letter",
   "networkDriveLetterPlaceholder": "Auto",

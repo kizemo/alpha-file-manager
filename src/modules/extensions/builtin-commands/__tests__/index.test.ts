@@ -40,4 +40,16 @@ describe('extension builtin commands', () => {
       },
     });
   });
+
+  // FORK-MODIFICATION 2026-12-03：扩展功能不再是独立页面，命令面板的入口
+  // 直接落到设置页的「拓展功能」分类 —— 与 `/extensions` 重定向到的是同一处。
+  it('opens the extensions category inside the settings page', async () => {
+    const handler = getBuiltinCommandHandler('sigma.app.openExtensions');
+
+    await expect(handler?.()).resolves.toBeUndefined();
+    expect(routerPushMock).toHaveBeenCalledWith({
+      name: 'settings',
+      query: { settingsCategory: 'extensions' },
+    });
+  });
 });

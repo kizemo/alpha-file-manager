@@ -6,10 +6,11 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 <!--
   左侧导航栏「远程」按钮的悬停面板。
 
-  结构（2026-11-08 按用户要求重排）：
+  结构（2026-11-08 按用户要求重排；2026-12-02 加了「网络驱动器」一行）：
   1. **远程连接设置** —— 跳到设置页的「远程」分类；
-  2. **网盘**分区 —— 百度网盘这类**网盘连接**，列表在上；
-  3. **远程连接**分区 —— FTP / FTPS / SFTP 这类**协议连接**，列表在下。
+  2. **网络驱动器** —— 跳到设置页「远程」分类的**第三个标签页**（2026-12-02）；
+  3. **网盘**分区 —— 百度网盘这类**网盘连接**，列表在上；
+  4. **远程连接**分区 —— FTP / FTPS / SFTP 这类**协议连接**，列表在下。
 
   网盘与远程连接**分区**而不是混在一张列表里：两者的录入方式完全不同
   （网盘要 Cookie，FTP 要主机端口），后续还要加阿里云盘等更多网盘，
@@ -31,19 +32,38 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue';
+import {
+  computed, nextTick, onBeforeUnmount, onMounted, ref,
+} from 'vue';
 import { useI18n } from 'vue-i18n';
-import { PlusIcon, ServerIcon, SettingsIcon } from '@lucide/vue';
+import { PlusIcon, NetworkIcon, ServerIcon, SettingsIcon } from '@lucide/vue';
 import { useRemoteConnectionsStore } from '@/stores/storage/remote-connections';
 import { hasRemoteLocalPath, isNetdiskProtocol } from '@/types/remote';
 import type { RemoteConnection, RemoteProtocol } from '@/types/remote';
+import {
+  useNavSidebarPanelState,
+  type NavSidebarPanelId,
+  type NavSidebarPanelRectEntry,
+} from '../composables/use-nav-sidebar-panel-state';
+import { moveActiveRowKey } from '../utils/nav-sidebar-row-navigation';
 
 const emit = defineEmits<{
   /** 新建请求，附带要预置的协议（远程连接分区给 `ftp`）。 */
-  add: [protocol: RemoteProtocol];
-  openSettings: [];
-  open: [connection: RemoteConnection];
-  edit: [connection: RemoteConnection];
+  'add': [protocol: RemoteProtocol];
+  'openSettings': [];
+  /**
+   * FORK-MODIFICATION 2026-12-02（用户侧栏调整）——
+   * 「网络驱动器」那一行：落点是设置页「远程」分类的**第三个标签页**。
+   *
+   * 面板只负责发事件，**不自己跳转** —— 切标签要靠 store 的
+   * `requestRemoteSection('network')` 配合 `openSettingsTab('remote')`，
+   * 面板拿不到也不该管设置页路由。
+   */
+  'open-network-settings': [];
+  'open': [connection: RemoteConnection];
+  'edit': [connection: RemoteConnection];
+  /** FORK-MODIFICATION: 批次 97 —— 键盘模式下面板要关闭（Escape / 左方向键）。 */
+  'close': [];
 }>();
 
 const { t } = useI18n();
@@ -92,22 +112,321 @@ function describeSplitTag(connection: RemoteConnection): string | null {
   return hasRemoteLocalPath(connection) ? t('settings.remote.nav.split') : null;
 }
 
+// ---------------------------------------------------------------------------
+// 面板内键盘导航 + 跨面板保留选中行 / 滚动位置（批次 97）
+//
+// 面板是 hover 打开的，鼠标一移开就被卸载 —— 选中行与滚动位置放在模块级
+// 的共享状态里（../composables/use-nav-sidebar-panel-state），按 panelId 分开记，
+// 这样在「快速访问面板 ↔ 远程面板」之间来回切，各自的选中行都还在。
+// ---------------------------------------------------------------------------
+
+const PANEL_ID: NavSidebarPanelId = 'remote';
+
+const panelState = useNavSidebarPanelState();
+
+const panelRef = ref<HTMLElement | null>(null);
+
+/** 当前键盘选中行的 key（null = 还没选中任何行）。 */
+const activeRowKey = computed(() => panelState.getActiveKey(PANEL_ID));
+
+/** 连接行的行标识。 */
+function getConnectionRowKey(connection: RemoteConnection): string {
+  return `connection:${connection.id}`;
+}
+
+function getRowElements(): HTMLElement[] {
+  if (!panelRef.value) {
+    return [];
+  }
+
+  return Array.from(panelRef.value.querySelectorAll<HTMLElement>('[data-nav-panel-row]'));
+}
+
+function getRowKeys(): string[] {
+  return getRowElements()
+    .map(element => element.getAttribute('data-nav-row-key') ?? '')
+    .filter(key => key !== '');
+}
+
+function getRowRects(): NavSidebarPanelRectEntry[] {
+  return getRowElements()
+    .filter(element => element.getAttribute('data-nav-row-key'))
+    .map((element) => {
+      const rect = element.getBoundingClientRect();
+
+      return {
+        key: element.getAttribute('data-nav-row-key') ?? '',
+        top: rect.top,
+        left: rect.left,
+        width: rect.width,
+        height: rect.height,
+      };
+    });
+}
+
+/**
+ * 滚动容器：优先用 ScrollArea 的 viewport，没有 ScrollArea 时退到面板根
+ * （它自己可滚动的话）。
+ */
+function getScrollElement(): HTMLElement | null {
+  const root = panelRef.value;
+
+  if (!root) {
+    return null;
+  }
+
+  const viewport = root.querySelector<HTMLElement>('[data-reka-scroll-area-viewport]');
+
+  if (viewport) {
+    return viewport;
+  }
+
+  return root.scrollHeight > root.clientHeight ? root : null;
+}
+
+/**
+ * 恢复选中行：记住的行还在 → 选中它；不在了 → 按最近矩形挑一行；再不行 → 第一行。
+ */
+function restoreActiveRow() {
+  const keys = getRowKeys();
+
+  if (keys.length === 0) {
+    return;
+  }
+
+  const resolved = panelState.resolveActiveKey(PANEL_ID, {
+    keys,
+    rects: getRowRects(),
+  });
+
+  if (!resolved) {
+    return;
+  }
+
+  panelState.setActiveKey(PANEL_ID, resolved);
+}
+
+/**
+ * 恢复记住的滚动位置。
+ *
+ * 面板刚挂上时内容还没排版完，这时候设 scrollTop 可能被随后的布局重置掉，
+ * 所以先设一次，下一帧再补一次。
+ */
+function restoreScrollTop() {
+  const scrollElement = getScrollElement();
+  const scrollTop = panelState.getScrollTop(PANEL_ID);
+
+  if (!scrollElement || scrollTop <= 0) {
+    return;
+  }
+
+  scrollElement.scrollTop = scrollTop;
+
+  requestAnimationFrame(() => {
+    const element = getScrollElement();
+
+    if (element && element.scrollTop !== scrollTop) {
+      element.scrollTop = scrollTop;
+    }
+  });
+}
+
+function scrollActiveRowIntoView() {
+  const key = panelState.getActiveKey(PANEL_ID);
+
+  if (!key) {
+    return;
+  }
+
+  const element = getRowElements()
+    .find(item => item.getAttribute('data-nav-row-key') === key);
+
+  element?.scrollIntoView({ block: 'nearest' });
+}
+
+function moveActiveRow(
+  direction: 'up' | 'down' | 'first' | 'last',
+  startKey?: string | null,
+) {
+  const keys = getRowKeys();
+
+  if (keys.length === 0) {
+    return;
+  }
+
+  const nextKey = moveActiveRowKey({
+    keys,
+    activeKey: startKey ?? panelState.getActiveKey(PANEL_ID),
+    direction,
+  });
+
+  if (!nextKey) {
+    return;
+  }
+
+  panelState.setActiveKey(PANEL_ID, nextKey);
+  scrollActiveRowIntoView();
+}
+
+function openActiveRow() {
+  const key = panelState.getActiveKey(PANEL_ID);
+
+  if (!key) {
+    return;
+  }
+
+  const element = getRowElements()
+    .find(item => item.getAttribute('data-nav-row-key') === key);
+
+  element?.click();
+}
+
+/** 事件落在哪一行上（行自己拿到焦点时用）。 */
+function getEventRowKey(event: KeyboardEvent): string | null {
+  const target = event.target;
+
+  if (!(target instanceof HTMLElement)) {
+    return null;
+  }
+
+  return target.closest('[data-nav-panel-row]')?.getAttribute('data-nav-row-key') ?? null;
+}
+
+function handlePanelKeydown(event: KeyboardEvent) {
+  const key = event.key;
+
+  if (key === 'ArrowDown' || key === 'ArrowUp') {
+    event.preventDefault();
+    // 方向键由面板吃掉，别让它继续往外传。
+    event.stopPropagation();
+    moveActiveRow(key === 'ArrowDown' ? 'down' : 'up', getEventRowKey(event));
+    return;
+  }
+
+  if (key === 'Home' || key === 'End') {
+    event.preventDefault();
+    event.stopPropagation();
+    moveActiveRow(key === 'Home' ? 'first' : 'last');
+    return;
+  }
+
+  if (key === 'Enter' || key === ' ' || event.code === 'Space') {
+    // 焦点在行上时由行自己处理（原生 button 的 Enter 本来就会触发 click），
+    // 这里再来一次就变成打开两遍。
+    if (getEventRowKey(event)) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    openActiveRow();
+    return;
+  }
+
+  if (key === 'Escape' || key === 'ArrowLeft') {
+    event.preventDefault();
+    event.stopPropagation();
+    emit('close');
+  }
+}
+
+function handlePanelScroll() {
+  const scrollElement = getScrollElement();
+
+  if (scrollElement) {
+    panelState.setScrollTop(PANEL_ID, scrollElement.scrollTop);
+  }
+}
+
+/** 面板卸载前把选中行与滚动位置存进共享状态。 */
+function savePanelState() {
+  const activeKey = panelState.getActiveKey(PANEL_ID);
+
+  if (activeKey) {
+    const element = getRowElements()
+      .find(item => item.getAttribute('data-nav-row-key') === activeKey);
+
+    if (element) {
+      const rect = element.getBoundingClientRect();
+
+      panelState.rememberActiveRect(PANEL_ID, {
+        top: rect.top,
+        left: rect.left,
+        width: rect.width,
+        height: rect.height,
+      });
+    }
+  }
+
+  const scrollElement = getScrollElement();
+
+  if (scrollElement) {
+    panelState.setScrollTop(PANEL_ID, scrollElement.scrollTop);
+  }
+}
+
 onMounted(async () => {
   // 导航栏可能先于设置页被打开，这里自己确保 store 已从盘上读过一遍。
   await store.init();
+
+  // 连接列表是异步灌进来的 —— 灌完再恢复，选中行才落在真正的连接上。
+  await nextTick();
+  restoreActiveRow();
+  restoreScrollTop();
+  getScrollElement()?.addEventListener('scroll', handlePanelScroll);
+});
+
+onBeforeUnmount(() => {
+  savePanelState();
 });
 </script>
 
 <template>
-  <div class="remote-nav-panel">
+  <div
+    ref="panelRef"
+    class="remote-nav-panel"
+    data-nav-panel="remote"
+    tabindex="-1"
+    @focus="restoreActiveRow"
+    @keydown="handlePanelKeydown"
+  >
     <button
       type="button"
       class="remote-nav-panel__row"
       data-test="remote-nav-settings"
+      data-nav-panel-row="remote"
+      data-nav-row-key="settings"
+      :aria-selected="activeRowKey === 'settings' ? 'true' : 'false'"
+      :data-nav-row-active="activeRowKey === 'settings' ? 'true' : undefined"
       @click="emit('openSettings')"
     >
       <SettingsIcon :size="14" />
       <span>{{ t('settings.remote.nav.openSettings') }}</span>
+    </button>
+
+    <!--
+      FORK-MODIFICATION 2026-12-02（用户侧栏调整）——
+      「网络驱动器」入口从图标轨搬进这个悬停面板，排在「远程连接设置」正下方。
+
+      名称沿用既有的 i18n 键 `networkDrives`（「网络驱动器」）——
+      不新增同义键，免得同一个词在语言包里出现两种写法。
+
+      ⚠️ **行标识不能漏**：`data-nav-panel-row` + `data-nav-row-key` 是
+      面板键盘导航（↑/↓/Home/End/Enter）收集行的唯一依据 ——
+      漏了这两个属性，这一行就既不会被选中、也用键盘走不到。
+    -->
+    <button
+      type="button"
+      class="remote-nav-panel__row"
+      data-test="remote-nav-network-settings"
+      data-nav-panel-row="remote"
+      data-nav-row-key="network-settings"
+      :aria-selected="activeRowKey === 'network-settings' ? 'true' : 'false'"
+      :data-nav-row-active="activeRowKey === 'network-settings' ? 'true' : undefined"
+      @click="emit('open-network-settings')"
+    >
+      <NetworkIcon :size="14" />
+      <span>{{ t('networkDrives') }}</span>
     </button>
 
     <div
@@ -153,6 +472,10 @@ onMounted(async () => {
           type="button"
           class="remote-nav-panel__row remote-nav-panel__row--open"
           data-test="remote-nav-connection"
+          data-nav-panel-row="remote"
+          :data-nav-row-key="getConnectionRowKey(connection)"
+          :aria-selected="activeRowKey === getConnectionRowKey(connection) ? 'true' : 'false'"
+          :data-nav-row-active="activeRowKey === getConnectionRowKey(connection) ? 'true' : undefined"
           @click="emit('open', connection)"
         >
           <ServerIcon :size="14" />
@@ -203,6 +526,11 @@ onMounted(async () => {
 
 .remote-nav-panel__row:hover {
   background-color: hsl(var(--foreground) / 5%);
+}
+
+/* FORK-MODIFICATION: 批次 97 —— 面板内键盘导航的选中行。 */
+.remote-nav-panel__row[data-nav-row-active="true"] {
+  background-color: hsl(var(--foreground) / 8%);
 }
 
 /*

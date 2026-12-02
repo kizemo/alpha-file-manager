@@ -42,6 +42,9 @@ import { useRemoteTransferDialogStates } from '@/modules/remote/utils/remote-tra
 import AddressBarEditorDialog from './address-bar-editor-dialog.vue';
 import type { AddressBarEditorMode } from './address-bar-editor-utils';
 import ArchiveOptionsDialog, { type ArchiveOptions } from './archive-options-dialog.vue';
+// FORK-MODIFICATION 2026-12-04（用户需求）：「位置」页个人文件条目的「自定义」弹窗。
+import FileBrowserPersonalDirectoryEditor from './file-browser-personal-directory-editor.vue';
+import { refreshPersonalLocationEntries } from '@/utils/personal-directories';
 
 const props = withDefaults(defineProps<{
   tab?: Tab;
@@ -290,7 +293,26 @@ const searchMatchCount = computed(() => {
   return isSearching.value ? fb.entries.value.length : 0;
 });
 
+// FORK-MODIFICATION 2026-12-04（用户需求）：「位置」页个人文件条目 →「自定义」弹窗。
+//
+// 弹窗挂在 file-browser 这一层（不在右键菜单里）：菜单内容在关闭时被卸载，
+// 挂在菜单里的对话框会跟着一起消失（与侧栏个人资料面板同一个坑，AGENTS.md §2.20）。
+const personalDirectoryEditorOpen = ref(false);
+const personalDirectoryEditorEntry = ref<DirEntry | null>(null);
+
+function openPersonalDirectoryEditor(entry: DirEntry) {
+  personalDirectoryEditorEntry.value = entry;
+  personalDirectoryEditorOpen.value = true;
+}
+
+/** 改完个人资料要重刷位置页：条目缓存与目录内容都变了。 */
+async function handlePersonalDirectoryChanged() {
+  await refreshPersonalLocationEntries();
+  fb.refresh();
+}
+
 provideFileBrowserContext({
+  openPersonalDirectoryEditor,
   // FORK-MODIFICATION 2026-10-27：就地重命名。
   inlineRename: fb.inlineRename,
   entries: fb.entries,
@@ -447,6 +469,14 @@ defineExpose({
          这里不再用 v-if 一刀切：递归检索失败时状态栏必须露面，
          否则批次 65 加的提示在这些 pane 上等于不存在。
          判定逻辑在 file-browser-status-bar.vue 内部（hiddenByUser）。 -->
+    <!-- FORK-MODIFICATION 2026-12-04（用户需求）：个人资料文件夹编辑弹窗。
+         挂在 file-browser 这一层 —— 右键菜单卸载不会把它一起带走。 -->
+    <FileBrowserPersonalDirectoryEditor
+      v-model:open="personalDirectoryEditorOpen"
+      :entry="personalDirectoryEditorEntry"
+      @changed="handlePersonalDirectoryChanged"
+    />
+
     <FileBrowserStatusBar
       :hidden-by-user="hideStatusBar"
       :dir-contents="fb.dirContents.value"

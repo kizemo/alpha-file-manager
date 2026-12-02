@@ -768,6 +768,7 @@
         "openSettings": "Remote settings",
         "connect": "Connect",
         "netdisk": "Đĩa đám mây",
+        "network": "Ổ đĩa mạng",
         "netdiskDescription": "Đăng nhập Baidu Netdisk, Quark Drive hoặc Aliyun Drive trong cửa sổ nhúng. Thông tin đăng nhập được mã hóa bằng Windows DPAPI và không bao giờ rời khỏi máy này.",
         "remoteSection": "Kết nối từ xa",
         "remoteDescription": "Lưu các kết nối FTP, FTPS và SFTP tại đây. Thông tin đăng nhập được mã hóa bằng Windows DPAPI và không bao giờ rời khỏi máy này.",
@@ -780,6 +781,8 @@
         "editConnection": "Edit this connection",
         "homeEmpty": "Chưa cấu hình đĩa đám mây hay kết nối từ xa nào."
       },
+      "networkDescription": "Quản lý các ổ đĩa mạng đã ánh xạ",
+      "emptyNetwork": "Chưa có ổ đĩa mạng nào được ánh xạ",
       "trustedHosts": {
         "title": "Trusted hosts",
         "description": "Host keys you have confirmed. Remote directories only open after you trust the server here.",
@@ -1190,6 +1193,11 @@
   "video": "Băng hình",
   "drive": "Ổ đĩa",
   "drives": "Ổ đĩa",
+  "drivesEmpty": "Không có ổ đĩa nào",
+  "personalProfile": "Hồ sơ cá nhân",
+  "personalProfileEmpty": "Không có thư mục cá nhân",
+  "personalProfileSetTarget": "Đặt đích",
+  "personalProfileCustomize": "Tùy chỉnh thư mục cá nhân",
   "locations": "Địa điểm",
   "reset": "Cài lại",
   "resetAll": "Cài lại tất cả",
@@ -2108,6 +2116,7 @@
     "statsUnreadable": "không đọc được"
   },
   "mapNetworkDrive": "Map network drive",
+  "networkDrives": "Ổ đĩa mạng",
   "mapNetworkDriveDescription": "Map a network share to a drive letter. Once it is mounted it shows up in the drive list on the left.",
   "networkDriveLetter": "Drive letter",
   "networkDriveLetterPlaceholder": "Auto",

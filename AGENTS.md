@@ -917,6 +917,38 @@ AFM 确实不抢前台（聊天窗口还在前面），但**文件拖不进聊�
 6. **UIA 取真实主窗口要按面积挑**：本机有 24×24 的 `Tao Thread Event Target` 幽灵窗口，按枚举顺序取会拿到它。`SetForegroundWindow` 从后台进程常被 Windows 前台锁定拒绝 → 改用 `SetWindowPos(HWND_TOPMOST)` 置顶；`ShowWindow(SW_RESTORE)` 会撤销刚设好的窗口尺寸 → 改用 `SW_SHOW`。
 7. **应用日志时间戳比系统时钟慢 8 小时**（本地 18:2x ↔ 日志 10:2x），比对证据时只看相对差值，别按绝对时间去找。
 
+### 2.19 Windows 上 Tauri 会吃掉页面内的 HTML5 拖放：页面内排序必须用指针事件（2026-12-03 实测）
+
+1. **症状**：`dragstart` 会触发，但 `dragover` / `drop` / `dragleave` **永远不派发到页面**（鼠标是 🚫 光标），于是页面内拖拽排序「看起来能拖、就是放不下」。
+2. **根因**：Tauri v2 在 Windows 上默认 `dragDropEnabled: true`（`src-tauri/tauri.conf.json` **没有这个键就是 true**），会在 WebView2 上注册原生 OLE 拖放处理器，并 `RevokeDragDrop` 掉 WebView2 自己的 drop target（见 wry `src/webview2/drag_drop.rs` 的 `RevokeDragDrop(hwnd)` + `RegisterDragDrop`）。**这是平台行为，不是本项目的代码 bug**。
+3. **不能靠 `dragDropEnabled: false` 绕开**：外部文件拖入（资源管理器 → 窗口）依赖的正是 Tauri 原生的 `onDragDropEvent`（`src/composables/use-page-drop-zone.ts`、`use-file-browser-external-drop.ts`），关掉会直接破坏文件管理器核心功能。
+4. **不能靠升级 wry 绕开**：tauri-runtime-wry 2.13 已把 MSRV 抬到 1.92，而本机必须锁 1.90（见 §2.17）。
+5. **正解**：页面内排序改用**指针事件**自己实现（`pointerdown` → 4px 启动阈值 → window 级 `pointermove` / `pointerup` → 自己算落点），手感对齐仓库既有的 `src/components/sortable-list/sortable-list.vue`（它本来就不用 HTML5 拖放）。落点判定按「沿排列方向分成两半」，与列数无关（横向网格分左右、竖排列表分上下）。
+6. **判定依据要选对**：不要用「`dragover` 有没有被 preventDefault」这种单元测试断言 —— jsdom 里能人为造出这些事件，**造出来的通过 ≠ 真机通过**。真机判据只能是「拖到目标上松手，顺序真的变了、并且落盘」。
+7. **在窗口外松手会让拖拽永久卡死**：此时 `pointerup` 收不到（鼠标事件被别的窗口拿走），监听不会被清理，下一次按手柄会被当成「已经在拖」而忽略，表现为「按了没反应」。必须同时监听 `window.blur` 当作松手，且 `startDrag` 要先清掉上一轮残留。回归用例见 `src/modules/dashboard/composables/__tests__/use-pointer-drag-reorder.test.ts`。
+8. **`reports/` 下的 `*.test.ts` 会被全量单测扫到**：`vitest.config.ts` 只排除了 `e2e/**`、`.superpowers/**`、`graphify-out/**`、`fixtures-archive/**`，**`reports/**` 不在其中**；`eslint .` 同样会扫 `reports/**`。诊断用的 probe 留在 `reports/` 下就会变成「假红」或 lint 错误 —— 诊断脚本要一次性用完就删（可恢复删除走 `rm -- "<绝对路径>"`）。
+
+### 2.20 悬停面板里的右键菜单是独立 portal，面板会被卸载（2026-12-04 实测）
+
+1. **症状**：左侧栏「个人资料」图标悬停出面板，在面板里右键某条目录弹出「设置指向」菜单；鼠标往菜单方向挪时**悬停面板先消失**，菜单跟着一起没了，「设置指向」根本点不到。
+2. **根因**：`TooltipContent` 走 `TooltipPortal` 渲染到 `document.body`；reka-ui 默认走 `TooltipContentHoverable`，内部 `useGraceArea(trigger, content)` 在指针离开多边形时 `pointerExit.trigger()` ⇒ 面板卸载。而面板里的右键菜单走 `ContextMenuPortal`，**同样渲染到 `document.body`，不在 TooltipContent 的 DOM 子树里** ⇒ 指针移到菜单上时面板先收到 `pointerleave` ⇒ 面板被卸载 ⇒ 挂在面板里的 `ContextMenuRoot` 连同菜单一起卸载。
+3. **修法（照抄仓库既有范式）**：把右键菜单开合状态上报外层，外层把它算进受控 `open` —— `<Tooltip :open="personalPanelOpen || personalKeyboardOpen || personalContextMenuOpen">`，菜单开着期间面板不被卸载。**不要**把菜单塞回面板 DOM（会破坏定位与层级），也不要改 reka-ui 源码。落码见 `src/modules/nav-sidebar/components/personal-nav-panel.vue`（`@context-menu-open-change`）与 `src/modules/nav-sidebar/nav-sidebar.vue`（`personalContextMenuOpen`）。
+4. **别复用 `CONTEXT_MENU_OPEN_COUNT_KEY`**：那个键注入的是 `quickAccessContextMenuOpenCount`，个人面板共用会让 quick-access 面板在个人菜单打开时被顺带顶开 ⇒ 又一个新缺陷；个人面板必须用自己的标志位。
+5. **必须有卸载兜底**：面板被卸载时要 `emit(false)`（`onBeforeUnmount`），否则外层被永久钉住，面板再也关不掉。
+6. **验收判据要有鉴别力**：同一脚本要能在旧版复现「面板消失」（FAIL）、在新版通过（`MENU_ALIVE && PANEL_ALIVE && DIALOG_OPEN`）。脚本见 `.superpowers/sdd/acc-1204-ab.ps1`，报告落在 `reports/acc-1204/`。
+7. **验悬停层必须抓屏幕 DC**：`PrintWindow` 不渲染 hover/overlay 层，悬停面板与右键菜单只能走 `CopyFromScreen`；应用还可能自己最小化在 -32000，取窗口时要先 `SW_RESTORE`/`SW_MAXIMIZE` 并置 `HWND_TOPMOST`，否则鼠标悬停到别的窗口上、面板根本不出现（这类假阴性会伪装成「修复无效」）。
+
+### 2.21 「位置」页个人文件夹：图标与右键菜单要走同一套口径（2026-12-04）
+
+1. **症状**：位置页底部「个人文件」分区的条目全是同一个通用文件夹图标（图片 / 视频 / 音乐分不出来），而且没有右键菜单，没法改。
+2. **根因**：位置页的图标判定只吃 `path` / `name` / `ext` / `is_dir`（`use-navigator-item-icon.ts`），而个人文件夹是**真实磁盘路径**，按路径判只能给通用文件夹图标 —— 图标语义压根没进过条目。
+3. **修法**：取数模块 `personal-directories.ts` 往条目里塞 `icon_name`（lucide 名）+ `personal_directory_id`（`home` / `custom:xxx`），渲染层 `file-browser-entry-icon.vue` **优先**按 `icon_name` 渲染。
+4. **图标名单只有一处**：`userDirectoryIconNames` 与解析函数搬到零 pinia 依赖的 `src/utils/user-directory-icons.ts`，`use-user-directories.ts` 只做 re-export。**不能**让位置页去静态 import `use-user-directories.ts` —— 那个文件在模块作用域引 pinia store，会把 pinia / tauri path 拖进被广泛引用的纯工具模块的模块图（同 `personal-directories.ts` 顶部注释记的坑）。
+5. **判据是「条目带标记」不是「路径长得像」**：`location_group === 'personal'` 且 `personal_directory_id` 非空才算个人文件条目；靠路径猜会让任何普通目录都长出「自定义」菜单项。
+6. **弹窗不能挂在右键菜单里**：菜单内容在关闭时被卸载，挂在里面的对话框会跟着消失（§2.20 同一个坑）。位置页这边由 `file-browser.vue` 常驻挂 `file-browser-personal-directory-editor.vue`，菜单只负责把条目递进去。
+7. **改完要重刷位置页**：`refreshPersonalLocationEntries()` + `fb.refresh()`；只改 store 的话位置页还显示旧标题 / 旧图标。
+8. **i18n 键在根命名空间**（`personalProfileCustomize` 与 `personalProfileSetTarget` 同级），17 个语言包都要有 —— 批量改 JSON 用 node 脚本按行插入，别用 `JSON.stringify` 回写整份文件（会重排缩进，几千行噪声 diff）。
+
 ### 2.3 孤儿 WebView2 进程会让下一次启动直接 panic（exit 101）
 
 - **症状**：应用启动即退，退出码 **101**，应用日志只到 `run: builder built, entering .run()`；

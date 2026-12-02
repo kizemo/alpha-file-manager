@@ -200,6 +200,40 @@ fn entry_is_real_directory(metadata: &fs::Metadata) -> bool {
     metadata.file_type().is_dir() && !metadata_is_reparse_point(metadata)
 }
 
+/// 这个条目是不是「指向目录的链接」（目录型符号链接或目录联接）。
+///
+/// 这类条目**不是**真目录：删它只能删链接本身，绝不能递归进目标目录。
+///
+/// Windows 上两种形态都要用 `remove_dir` 删：
+/// - 目录型**符号链接**：`remove_file` 只能删文件型条目，对目录型链接会直接失败
+///   （std 的规定，落到 Windows 上就是 ERROR_ACCESS_DENIED）；
+/// - 目录**联接**（junction）：它不是符号链接（`is_symlink()` 返回 false），
+///   但同样是重解析点，同样只能删链接本身。
+///
+/// FORK-MODIFICATION 2026-12-01（批次 95，上游 #656）：Windows 上按链接**自身**的
+/// 类型判定（`FileTypeExt::is_symlink_dir`），不跟随链接。
+#[cfg(windows)]
+fn link_points_to_directory(metadata: &fs::Metadata) -> bool {
+    use std::os::windows::fs::FileTypeExt;
+
+    // 目录型符号链接：链接自身带「是目录」这一位。
+    if metadata.file_type().is_symlink_dir() {
+        return true;
+    }
+
+    // 目录联接：不是符号链接，但同样是重解析点。
+    metadata.file_type().is_dir() && metadata_is_reparse_point(metadata)
+}
+
+/// 这个条目是不是「指向目录的链接」。
+///
+/// Unix 上符号链接的 `symlink_metadata` **不跟随**链接 ⇒ 目录型符号链接身上
+/// 没有「是目录」这一位 ⇒ `remove_file`（unlink）就能删掉链接本身。
+#[cfg(not(windows))]
+fn link_points_to_directory(metadata: &fs::Metadata) -> bool {
+    metadata.file_type().is_dir() && metadata_is_reparse_point(metadata)
+}
+
 /// 递归统计目录树。
 fn scan_directory_recursive<F>(
     path: &Path,
@@ -633,11 +667,16 @@ where
         }
     };
 
-    // 目录联接（junction）不是真目录：只删链接本身，绝不递归进目标目录。
+    // 目录联接（junction）与「指向目录的符号链接」都不是真目录：只删链接本身，
+    // 绝不递归进目标目录。
     //
     // FORK-MODIFICATION 2026-11-30（缺陷二）：旧实现把联接当普通目录递归删除，
     // 等于替用户删掉目标目录里的内容；联接指回祖先时还会无限递归。
-    if metadata.file_type().is_dir() && metadata_is_reparse_point(&metadata) {
+    //
+    // FORK-MODIFICATION 2026-12-01（批次 95，上游 #656）：判定改用链接**自身**的
+    // 类型（见 `link_points_to_directory`）。Windows 上「指向目录的符号链接」必须
+    // 走 `remove_dir` —— `remove_file` 只能删文件型条目，对目录型链接会失败。
+    if link_points_to_directory(&metadata) {
         match fs::remove_dir(path) {
             Ok(()) => {
                 counters.deleted_items.fetch_add(1, Ordering::Relaxed);
@@ -1584,5 +1623,56 @@ mod tests {
 
         // 条目闸门到点就该发。
         assert!(throttle.should_emit(1 + PROGRESS_ITEM_INTERVAL));
+    }
+
+    /// FORK-MODIFICATION 2026-12-01（批次 95，上游 #656）：目录型**符号链接**也必须
+    /// 只删链接本身。
+    ///
+    /// Windows 上 `remove_file` 只能删文件型条目，对目录型符号链接会直接失败
+    /// （std 的规定）—— 这条测试锁住两件事：链接被删掉了、目标目录里的内容
+    /// 原封不动。
+    #[cfg(windows)]
+    fn create_directory_symlink(link: &Path, target: &Path) -> bool {
+        std::os::windows::fs::symlink_dir(target, link).is_ok()
+    }
+
+    #[cfg(unix)]
+    fn create_directory_symlink(link: &Path, target: &Path) -> bool {
+        std::os::unix::fs::symlink(target, link).is_ok()
+    }
+
+    #[test]
+    fn scan_and_delete_never_follow_a_directory_symlink() {
+        let temp = tempfile::tempdir().expect("临时目录");
+        let target = temp.path().join("target");
+        let container = temp.path().join("container");
+
+        fs::create_dir_all(&target).expect("目标目录要能建");
+        fs::create_dir_all(&container).expect("容器目录要能建");
+        make_file(&target.join("keep.txt"), 11);
+
+        let link = container.join("link");
+        if !create_directory_symlink(&link, &target) {
+            eprintln!("本机不允许创建符号链接，跳过该断言");
+            return;
+        }
+
+        let deleted = delete_paths_permanently(
+            &[container.to_string_lossy().into_owned()],
+            &AtomicBool::new(false),
+            None,
+            &|_| {},
+        );
+
+        assert_eq!(deleted.failed_count, 0, "删除不该有失败项");
+        assert!(
+            fs::symlink_metadata(&link).is_err(),
+            "符号链接本身应当被删掉"
+        );
+        assert!(
+            target.join("keep.txt").exists(),
+            "目标目录里的文件不该被连带删除"
+        );
+        assert!(target.exists(), "目标目录本身不该被连带删除");
     }
 }

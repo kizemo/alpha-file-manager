@@ -805,6 +805,7 @@
         "openSettings": "Remote settings",
         "connect": "Connect",
         "netdisk": "کلاؤڈ ڈسکس",
+        "network": "نیٹ ورک ڈرائیوز",
         "netdiskDescription": "ایمبیڈڈ ونڈو میں Baidu Netdisk، Quark Drive یا Aliyun Drive میں سائن اِن کریں۔ اسناد Windows DPAPI کے ذریعے انکرپٹ ہوتے ہیں اور کبھی اس مشین سے باہر نہیں جاتے۔",
         "remoteSection": "ریموٹ کنکشنز",
         "remoteDescription": "یہاں FTP، FTPS اور SFTP کنکشنز محفوظ کریں۔ اسناد Windows DPAPI کے ذریعے انکرپٹ ہوتے ہیں اور کبھی اس مشین سے باہر نہیں جاتے۔",
@@ -817,6 +818,8 @@
         "editConnection": "Edit this connection",
         "homeEmpty": "ابھی تک کوئی کلاؤڈ ڈسک یا ریموٹ کنکشن کنفیگر نہیں کیا گیا۔"
       },
+      "networkDescription": "میپ شدہ نیٹ ورک ڈرائیوز کا انتظام کریں",
+      "emptyNetwork": "ابھی تک کوئی نیٹ ورک ڈرائیو میپ نہیں کی گئی",
       "trustedHosts": {
         "title": "Trusted hosts",
         "description": "Host keys you have confirmed. Remote directories only open after you trust the server here.",
@@ -1227,6 +1230,11 @@
   "video": "ویڈیو",
   "drive": "ڈرائیو",
   "drives": "ڈرائیوز",
+  "drivesEmpty": "کوئی ڈرائیو دستیاب نہیں",
+  "personalProfile": "ذاتی پروفائل",
+  "personalProfileEmpty": "کوئی ذاتی فولڈر نہیں",
+  "personalProfileSetTarget": "ہدف مقرر کریں",
+  "personalProfileCustomize": "ذاتی فولڈر کو اپنیٹ کریں",
   "locations": "مقامات",
   "reset": "ری سیٹ",
   "resetAll": "سب ری سیٹ",
@@ -2108,6 +2116,7 @@
     "statsUnreadable": "پڑھا نہیں جا سکا"
   },
   "mapNetworkDrive": "Map network drive",
+  "networkDrives": "نیٹ ورک ڈرائیو",
   "mapNetworkDriveDescription": "Map a network share to a drive letter. Once it is mounted it shows up in the drive list on the left.",
   "networkDriveLetter": "Drive letter",
   "networkDriveLetterPlaceholder": "Auto",

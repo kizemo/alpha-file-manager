@@ -51,6 +51,18 @@ export function reorderByDrop<T>(
 }
 
 /**
+ * 归一化分类 id 的空值写法。
+ *
+ * `FavoriteItem.categoryId` 的类型是 `string | null`，但老数据里这个字段可能
+ * 整个缺失（读出来是 `undefined`）。直接用 `!==` 比较的话，同属「未分类」的
+ * 两条收藏会因为 `null !== undefined` 被判成「不同分类」，拖拽排序就静默失效
+ * —— 不报错、界面也没反应。
+ */
+function normalizeCategoryId(categoryId: string | null | undefined): string | null {
+  return categoryId ?? null;
+}
+
+/**
  * 拖拽重排**某个分类内**的收藏条目。
  *
  * 两条硬约束：
@@ -73,7 +85,10 @@ export function reorderFavoritesByDrop(
     return favorites;
   }
 
-  if (favorites[draggedIndex].categoryId !== favorites[targetIndex].categoryId) {
+  if (
+    normalizeCategoryId(favorites[draggedIndex].categoryId)
+    !== normalizeCategoryId(favorites[targetIndex].categoryId)
+  ) {
     return favorites;
   }
 

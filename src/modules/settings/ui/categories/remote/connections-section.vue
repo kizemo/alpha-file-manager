@@ -102,6 +102,9 @@ const { markReady: markGlobalSearchIndexReady } = useRemoteGlobalSearchIndex();
  *
  * 为什么不写死：分区会随连接增删变化。用户只有一条远程连接时进来，
  * 就该看见那条连接，而不是一个空列表让他以为连接没了。
+ *
+ * ⚠️ 「网络驱动器」分区**不在这个默认策略里**（2026-12-02）：
+ * 它跟连接表没关系，只能由外部请求（`requestRemoteSection('network')`）切过去。
  */
 const sectionOverride = ref<RemoteSection | null>(null);
 
@@ -134,8 +137,34 @@ const activeConnections = computed(() => (
   activeSection.value === 'netdisk' ? netdiskConnections.value : remoteConnections.value
 ));
 
+/**
+ * 「网络驱动器」分区（用户 2026-12-02）。
+ *
+ * 这个分区的内容**不在本组件里** —— 它由父级分类单独挂载
+ * （`index.vue` → `network-drives-section.vue`），与「信任的主机」同一套路。
+ *
+ * 所以标签切到它时，本组件只留标签页本身：连接列表、空态、表单一律让位，
+ * 否则用户会在「网络驱动器」标签下看到一屏 FTP 连接。
+ */
+const isNetworkSection = computed(() => activeSection.value === 'network');
+
+/** 连接相关内容（列表 / 空态 / 表单）是否该显示。 */
+const showConnectionContent = computed(() => !isNetworkSection.value);
+
+/**
+ * 空态：**既**要在「没有连接」时出现，**也**要在「这个分区不显示连接内容」时不出现。
+ *
+ * 空态与列表是一对 `v-if` / `v-else`，所以两者必须由同一个开关推导 ——
+ * 少一个条件就会出现「网络驱动器标签下空着一条列表」。
+ */
+const showEmptyState = computed(() => (
+  showConnectionContent.value && activeConnections.value.length === 0 && !isCreating.value
+));
+
 /** 表单形态跟着当前标签走：网盘标签给网盘表单，远程连接标签给 FTP/SFTP 那套。 */
-const activeVariant = computed<'netdisk' | 'remote'>(() => activeSection.value);
+const activeVariant = computed<'netdisk' | 'remote'>(() => (
+  activeSection.value === 'netdisk' ? 'netdisk' : 'remote'
+));
 
 /**
  * 远程连接表单预置的协议。
@@ -251,11 +280,12 @@ function applyPendingCreate(): void {
 }
 
 /**
- * 「切到某个分区」的一次性请求（2026-11-08）。
+ * 「切到某个分区」的一次性请求（2026-11-08；2026-12-02 扩到三个分区）。
  *
  * 主页「位置」页底部的「网盘」「远程连接」两个入口点了要直接落到对应标签上，
+ * 导航栏「远程」悬停面板里的「网络驱动器」那一行点了要落到第三个标签上，
  * 而设置页的顶层分类机制（`openSettingsTab`）只认得到「远程」这一层分类，
- * 认不到分类内部的两个标签 —— 所以这里补一个瞬态值。
+ * 认不到分类内部的三个标签 —— 所以这里补一个瞬态值。
  *
  * **消费即清空**：否则用户下次自己进这一页，会被莫名其妙地拽回某个标签。
  */
@@ -285,6 +315,23 @@ onMounted(async () => {
 watch(() => store.pendingEditId, applyPendingEdit);
 watch(() => store.pendingCreate, applyPendingCreate);
 watch(() => store.pendingSection, applyPendingSection);
+
+/**
+ * 分区请求的**计数**（2026-12-02）。
+ *
+ * **为什么不能只 watch `pendingSection`**：那是**值**，值没变就不会触发。
+ * 设置页已经开着在「远程」分类上，用户又从别处点了一次「切到网络驱动器」时，
+ * 请求到的分区可能与上一次**完全相同** —— 只 watch 值的话，这次请求会被
+ * **静默丢掉**：用户点了入口，页面纹丝不动。
+ *
+ * 计数每次请求必变，所以 watch 计数 = 「有新请求了」。
+ * 配合「消费即清空」，语义仍然是**一次性**的（下次自己进这一页不会被拽回某个标签）。
+ *
+ * 两条 watch 都在：计数那条管「走 API 的请求」，值那条管「有人直接写了
+ * `store.pendingSection`」的老路径。两者最终都落到 `applyPendingSection`，
+ * 而它是幂等的（重复应用同一个分区没有副作用）。
+ */
+watch(() => store.sectionRequestCount, applyPendingSection);
 
 /**
  * 开始编辑某条既有连接时，「添加网盘」的选中态要清掉。
@@ -433,6 +480,21 @@ function describeProxy(connection: RemoteConnection): string {
         >
           {{ t('settings.remote.nav.remoteSection') }}
         </TabsTrigger>
+        <!--
+          FORK-MODIFICATION 2026-12-02（用户侧栏调整）——
+          「网络驱动器」并进这个分类，成了第三个标签页。
+
+          它与前两个**不是一类东西**：网盘与远程连接是「连接表里的两条记录」，
+          而网络驱动器是「映射成盘符的局域网共享」，走的是另一套（挂载）。
+          内容由父级分类单独挂载（`index.vue` → `network-drives-section.vue`），
+          与「信任的主机」同一套路 —— 标签页只负责切换。
+        -->
+        <TabsTrigger
+          value="network"
+          data-test="tab-network"
+        >
+          {{ t('settings.remote.nav.network') }}
+        </TabsTrigger>
       </TabsList>
     </Tabs>
 
@@ -442,8 +504,12 @@ function describeProxy(connection: RemoteConnection): string {
       原来这段介绍挂在 `SettingsItem` 的 `description` 上，摆在**选项卡上方**；
       现在标题下面直接就是选项卡，介绍下沉到每个选项卡内部 ——
       讲的是当前这个分区的事，就该待在当前这个分区里。
+
+      ⚠️ 「网络驱动器」分区不显示这一段（2026-12-02）：它有自己的一节
+      （`network-drives-section.vue`），介绍也在那一节里。
     -->
     <p
+      v-if="showConnectionContent"
       class="remote-connections__section-description"
       data-test="section-description"
     >
@@ -453,7 +519,7 @@ function describeProxy(connection: RemoteConnection): string {
     </p>
 
     <p
-      v-if="activeConnections.length === 0 && !isCreating"
+      v-if="showEmptyState"
       class="remote-connections__empty"
       data-test="empty"
     >
@@ -461,7 +527,7 @@ function describeProxy(connection: RemoteConnection): string {
     </p>
 
     <ul
-      v-else
+      v-else-if="showConnectionContent"
       class="remote-connections__list"
       data-test="list"
     >
@@ -638,7 +704,7 @@ function describeProxy(connection: RemoteConnection): string {
       否则表单里那个协议还停在上一家。
     -->
     <ConnectionForm
-      v-if="isCreating"
+      v-if="isCreating && showConnectionContent"
       :key="`create-${activeSection}-${createNetdiskProtocol}`"
       :connection="null"
       :variant="activeVariant"
@@ -652,9 +718,12 @@ function describeProxy(connection: RemoteConnection): string {
       编辑：按这条连接的类型选表单，**不给标签页** ——
       编辑一条 FTP 连接时，另一个标签页里能填的东西跟它毫无关系，
       摆出来只会让人以为要改两处。
+
+      ⚠️ 「网络驱动器」标签下不渲染表单（2026-12-02）：那张表单是「连接」的表单，
+      与网络驱动器毫无关系。
     -->
     <ConnectionForm
-      v-else-if="editing"
+      v-else-if="editing && showConnectionContent"
       :key="`edit-${editing.id}`"
       :connection="editing"
       :variant="sectionOfConnection(editing)"

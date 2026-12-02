@@ -8,7 +8,11 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
      给它挂一套无效操作比不显示更糟。
 
      FORK-MODIFICATION: 2026-10-31 —— 分区标题加上排序入口（拖拽手柄 + 上移 / 下移）。
-     「未分类」同样不显示排序控件：它是虚拟分组，永远排在最后，没有可换位的对象。 -->
+     「未分类」同样不显示排序控件：它是虚拟分组，永远排在最后，没有可换位的对象。
+
+     FORK-MODIFICATION: 2026-12-03 —— 拖拽改成指针事件（Windows 上 HTML5 拖放
+     被 Tauri 的原生 OLE 处理器吃掉，详见 dashboard-order-controls.vue 的说明），
+     所以这里要把 PointerEvent 一并往上抛。 -->
 
 <script setup lang="ts">
 import { computed } from 'vue';
@@ -31,8 +35,7 @@ const emit = defineEmits<{
   'delete-category': [category: FavoriteCategory];
   'move-up': [category: FavoriteCategory];
   'move-down': [category: FavoriteCategory];
-  'drag-start': [category: FavoriteCategory];
-  'drag-end': [category: FavoriteCategory];
+  'drag-start': [category: FavoriteCategory, event: PointerEvent];
 }>();
 
 const { t } = useI18n();
@@ -40,6 +43,14 @@ const { t } = useI18n();
 const moveUpLabel = computed(() => t('dashboard.actions.moveUpWithName', { name: props.name }));
 const moveDownLabel = computed(() => t('dashboard.actions.moveDownWithName', { name: props.name }));
 const dragLabel = computed(() => t('dashboard.actions.dragToReorder'));
+
+function handleDragStart(event: PointerEvent) {
+  if (!props.category) {
+    return;
+  }
+
+  emit('drag-start', props.category, event);
+}
 </script>
 
 <template>
@@ -64,11 +75,9 @@ const dragLabel = computed(() => t('dashboard.actions.dragToReorder'));
         :drag-label="dragLabel"
         :move-up-label="moveUpLabel"
         :move-down-label="moveDownLabel"
-        drag-image-selector=".dashboard-category-section-header"
         @move-up="emit('move-up', category)"
         @move-down="emit('move-down', category)"
-        @drag-start="emit('drag-start', category)"
-        @drag-end="emit('drag-end', category)"
+        @drag-start="handleDragStart"
       />
       <Button
         variant="ghost"

@@ -805,6 +805,7 @@
         "openSettings": "Remote settings",
         "connect": "Connect",
         "netdisk": "Облачные диски",
+        "network": "Сетевые диски",
         "netdiskDescription": "Войдите в Baidu Netdisk, Quark Drive или Aliyun Drive во встроенном окне. Учётные данные шифруются средствами Windows DPAPI и не покидают этот компьютер.",
         "remoteSection": "Удалённые подключения",
         "remoteDescription": "Сохраняйте здесь FTP-, FTPS- и SFTP-соединения. Учётные данные шифруются средствами Windows DPAPI и не покидают этот компьютер.",
@@ -817,6 +818,8 @@
         "editConnection": "Edit this connection",
         "homeEmpty": "Облачные диски и удалённые подключения пока не настроены."
       },
+      "networkDescription": "Управление подключёнными сетевыми дисками",
+      "emptyNetwork": "Сетевые диски ещё не подключены",
       "trustedHosts": {
         "title": "Trusted hosts",
         "description": "Host keys you have confirmed. Remote directories only open after you trust the server here.",
@@ -1227,6 +1230,11 @@
   "video": "Видео",
   "drive": "Диск",
   "drives": "Диски",
+  "drivesEmpty": "Нет доступных дисков",
+  "personalProfile": "Личный профиль",
+  "personalProfileEmpty": "Личных папок нет",
+  "personalProfileSetTarget": "Задать целевой путь",
+  "personalProfileCustomize": "Настроить личную папку",
   "locations": "Места",
   "reset": "Сброс настроек",
   "resetAll": "Сбросить все",
@@ -2108,6 +2116,7 @@
     "statsUnreadable": "недоступно"
   },
   "mapNetworkDrive": "Map network drive",
+  "networkDrives": "Сетевой диск",
   "mapNetworkDriveDescription": "Map a network share to a drive letter. Once it is mounted it shows up in the drive list on the left.",
   "networkDriveLetter": "Drive letter",
   "networkDriveLetterPlaceholder": "Auto",

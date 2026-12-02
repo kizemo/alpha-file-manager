@@ -805,6 +805,7 @@
         "openSettings": "Remote settings",
         "connect": "Connect",
         "netdisk": "כונני ענן",
+        "network": "כונני רשת",
         "netdiskDescription": "התחברו ל-Baidu Netdisk, ל-Quark Drive או ל-Aliyun Drive בחלון המוטמע. הפרטים מוצפנים באמצעות Windows DPAPI ואינם עוזבים את המחשב הזה.",
         "remoteSection": "חיבורים מרוחקים",
         "remoteDescription": "שמרו כאן חיבורי FTP, FTPS ו-SFTP. הפרטים מוצפנים באמצעות Windows DPAPI ואינם עוזבים את המחשב הזה.",
@@ -817,6 +818,8 @@
         "editConnection": "Edit this connection",
         "homeEmpty": "עדיין לא הוגדרו כונני ענן או חיבורים מרוחקים."
       },
+      "networkDescription": "ניהול כונני רשת ממופים",
+      "emptyNetwork": "עדיין לא מופים כונני רשת",
       "trustedHosts": {
         "title": "Trusted hosts",
         "description": "Host keys you have confirmed. Remote directories only open after you trust the server here.",
@@ -1227,6 +1230,11 @@
   "video": "סרטון",
   "drive": "כונן",
   "drives": "כוננים",
+  "drivesEmpty": "אין כוננים זמינים",
+  "personalProfile": "פרופיל אישי",
+  "personalProfileEmpty": "אין תיקיות אישיות",
+  "personalProfileSetTarget": "הגדרת יעד",
+  "personalProfileCustomize": "התאמת תיקייה אישית",
   "locations": "מיקומים",
   "reset": "אפס",
   "resetAll": "אפס הכול",
@@ -2108,6 +2116,7 @@
     "statsUnreadable": "לא ניתן לקרוא"
   },
   "mapNetworkDrive": "Map network drive",
+  "networkDrives": "כונן רשת",
   "mapNetworkDriveDescription": "Map a network share to a drive letter. Once it is mounted it shows up in the drive list on the left.",
   "networkDriveLetter": "Drive letter",
   "networkDriveLetterPlaceholder": "Auto",

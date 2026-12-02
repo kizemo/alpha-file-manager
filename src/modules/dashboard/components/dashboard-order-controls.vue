@@ -11,33 +11,43 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
      手柄用 HTML5 drag & drop：仪表盘收藏是多列 grid，指针事件那套
      （components/sortable-list）只比 Y 轴行中点，横向跨列会算错；
-     HTML5 每张卡片各自是 drop target，不需要任何几何推算。 -->
+     HTML5 每张卡片各自是 drop target，不需要任何几何推算。
+
+     FORK-MODIFICATION: 2026-12-03 —— 手柄改成**指针事件**。
+
+     原来那套 HTML5 拖放在 Windows 上根本不成立：Tauri 默认在 WebView2 上
+     装原生 OLE 拖放处理器（`dragDropEnabled` 默认 true），它在事件到达页面前
+     就把拖放吃掉 —— `dragstart` 会触发，`dragover` / `drop` / `dragleave`
+     永远不来，于是「拖动排序」既没有落点指示也落不下去。
+     外部文件拖入（资源管理器 → 窗口）依赖的正是 Tauri 的原生事件、不能关掉，
+     所以只能把页面内的排序改成 pointer 事件，由上层跟踪 pointermove / pointerup。
+
+     组件本身只负责「手柄被按下」这一件事：把 PointerEvent 交给上层，
+     拖拽过程（阈值、落点判定、松手落定）都在上层，与既有的
+     `components/sortable-list` 同一套手感。 -->
 
 <script setup lang="ts">
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon } from '@lucide/vue';
 
-const props = withDefaults(defineProps<{
+withDefaults(defineProps<{
   canMoveUp?: boolean;
   canMoveDown?: boolean;
-  /** 写进 dataTransfer 的标识（收藏路径或分类 id）。 */
+  /** 拖拽对象的标识（收藏路径或分类 id）。 */
   dragKey: string;
   /** 拖拽手柄的无障碍名称。 */
   dragLabel: string;
   moveUpLabel: string;
   moveDownLabel: string;
-  /** 拖拽时用作拖影的元素选择器。 */
-  dragImageSelector?: string;
 }>(), {
   canMoveUp: false,
   canMoveDown: false,
-  dragImageSelector: '',
 });
 
 const emit = defineEmits<{
   'move-up': [];
   'move-down': [];
-  'drag-start': [];
-  'drag-end': [];
+  /** FORK-MODIFICATION: 2026-12-03 —— 手柄被按下，把事件交给上层做指针拖拽。 */
+  'drag-start': [event: PointerEvent];
 }>();
 
 function handleGripClick(event: MouseEvent) {
@@ -45,28 +55,12 @@ function handleGripClick(event: MouseEvent) {
   event.preventDefault();
 }
 
-function handleDragStart(event: DragEvent) {
-  if (!event.dataTransfer) {
+function handlePointerDown(event: PointerEvent) {
+  if (event.button !== 0) {
     return;
   }
 
-  event.dataTransfer.effectAllowed = 'move';
-  event.dataTransfer.setData('text/plain', props.dragKey);
-
-  const handle = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
-  const dragImage = handle && props.dragImageSelector
-    ? handle.closest(props.dragImageSelector)
-    : null;
-
-  if (dragImage instanceof HTMLElement) {
-    event.dataTransfer.setDragImage(dragImage, 12, 12);
-  }
-
-  emit('drag-start');
-}
-
-function handleDragEnd() {
-  emit('drag-end');
+  emit('drag-start', event);
 }
 </script>
 
@@ -75,13 +69,11 @@ function handleDragEnd() {
     <button
       type="button"
       class="dashboard-order-controls__grip"
-      draggable="true"
       :data-drag-key="dragKey"
       :aria-label="dragLabel"
       :title="dragLabel"
       @click.stop="handleGripClick"
-      @dragstart="handleDragStart"
-      @dragend="handleDragEnd"
+      @pointerdown="handlePointerDown"
     >
       <GripVerticalIcon
         :size="14"

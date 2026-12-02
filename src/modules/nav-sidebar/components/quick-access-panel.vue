@@ -12,7 +12,9 @@ const openStates = ref<Record<string, boolean | null>>({});
 </script>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue';
+import {
+  computed, nextTick, onBeforeUnmount, onMounted, onUnmounted,
+} from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import {
@@ -46,6 +48,12 @@ import { arePathsEquivalent } from '@/utils/file-operation-paths';
 import { haveSameKeyOrder, reorderMatchingItems } from '@/utils/reorder-matching-items';
 import { normalizeQuickAccessSectionOrder } from '../utils/quick-access-section-order';
 import { groupFavoritesByCategory } from '../utils/group-favorites-by-category';
+import {
+  useNavSidebarPanelState,
+  type NavSidebarPanelId,
+  type NavSidebarPanelRectEntry,
+} from '../composables/use-nav-sidebar-panel-state';
+import { moveActiveRowKey } from '../utils/nav-sidebar-row-navigation';
 
 const { t } = useI18n();
 const router = useRouter();
@@ -58,17 +66,25 @@ const emit = defineEmits<{
   'drag-end': [];
   // FORK-MODIFICATION: 批次 58 —— 收藏条目上的小铅笔 → 往侧栏抛「编辑这条收藏」。
   'edit-favorite': [item: FavoriteItem];
+  /** FORK-MODIFICATION: 批次 97 —— 键盘模式下面板要关闭（Escape / 左方向键）。 */
+  'close': [];
 }>();
 
 const panelRef = ref<HTMLElement | null>(null);
 let dropContainerId: number | null = null;
 
-onMounted(() => {
+onMounted(async () => {
   dropContainerId = registerDropContainer({
     componentRef: panelRef,
     entriesContainerRef: panelRef,
     disableBackgroundDrop: true,
   });
+
+  // 面板刚挂上：恢复记住的选中行与滚动位置。
+  await nextTick();
+  restoreActiveRow();
+  restoreScrollTop();
+  getScrollElement()?.addEventListener('scroll', handlePanelScroll);
 });
 
 onUnmounted(() => {
@@ -76,6 +92,271 @@ onUnmounted(() => {
     unregisterDropContainer(dropContainerId);
   }
 });
+
+onBeforeUnmount(() => {
+  savePanelState();
+});
+
+// ---------------------------------------------------------------------------
+// 面板内键盘导航 + 跨面板保留选中行 / 滚动位置（批次 97）
+//
+// 面板是 hover 打开的，鼠标一移开就被卸载 —— 选中行与滚动位置放在模块级的
+// 共享状态里（../composables/use-nav-sidebar-panel-state），按 panelId 分开记，
+// 这样在「快速访问面板 ↔ 远程面板」之间来回切，各自的选中行与滚动位置都还在。
+// ---------------------------------------------------------------------------
+
+const PANEL_ID: NavSidebarPanelId = 'quick-access';
+
+const panelState = useNavSidebarPanelState();
+
+/** 当前键盘选中行的 key（null = 还没选中任何行）。 */
+const activeRowKey = computed(() => panelState.getActiveKey(PANEL_ID));
+
+/**
+ * 行标识：路径；带 openedAt 的条目（历史）再缀上时间戳。
+ *
+ * 「历史」里同一条路径可能出现多次（同一个目录反复访问过），只用 path
+ * 会让这几行拿到同一个 key —— 方向键走到其中一行后「下一个」永远停在原地。
+ * 所以有 openedAt 就把它缀上；其它分组没有 openedAt，退化成纯 path。
+ * 同一套规则，不按分组特判。
+ */
+function getRowKey(item: {
+  path: string;
+  openedAt?: number;
+}): string {
+  return item.openedAt === undefined ? item.path : `${item.path}::${item.openedAt}`;
+}
+
+function getRowElements(): HTMLElement[] {
+  if (!panelRef.value) {
+    return [];
+  }
+
+  return Array.from(panelRef.value.querySelectorAll<HTMLElement>('[data-nav-panel-row]'));
+}
+
+function getRowKeys(): string[] {
+  return getRowElements()
+    .map(element => element.getAttribute('data-nav-row-key') ?? '')
+    .filter(key => key !== '');
+}
+
+function getRowRects(): NavSidebarPanelRectEntry[] {
+  return getRowElements()
+    .filter(element => element.getAttribute('data-nav-row-key'))
+    .map((element) => {
+      const rect = element.getBoundingClientRect();
+
+      return {
+        key: element.getAttribute('data-nav-row-key') ?? '',
+        top: rect.top,
+        left: rect.left,
+        width: rect.width,
+        height: rect.height,
+      };
+    });
+}
+
+/**
+ * 滚动容器：ScrollArea 内部的 viewport（Radix/reka 那个）；
+ * 没有 ScrollArea 时退到面板根（它自己可滚动的话）。
+ */
+function getScrollElement(): HTMLElement | null {
+  const root = panelRef.value;
+
+  if (!root) {
+    return null;
+  }
+
+  const viewport = root.querySelector<HTMLElement>('[data-reka-scroll-area-viewport]');
+
+  if (viewport) {
+    return viewport;
+  }
+
+  return root.scrollHeight > root.clientHeight ? root : null;
+}
+
+/**
+ * 恢复选中行：记住的行还在 → 选中它；不在了 → 按最近矩形挑一行；再不行 → 第一行。
+ */
+function restoreActiveRow() {
+  const keys = getRowKeys();
+
+  if (keys.length === 0) {
+    return;
+  }
+
+  const resolved = panelState.resolveActiveKey(PANEL_ID, {
+    keys,
+    rects: getRowRects(),
+  });
+
+  if (!resolved) {
+    return;
+  }
+
+  panelState.setActiveKey(PANEL_ID, resolved);
+}
+
+/**
+ * 恢复记住的滚动位置。
+ *
+ * 面板刚挂上时内容还没排版完，这时候设 scrollTop 可能被随后的布局重置掉，
+ * 所以先设一次，下一帧再补一次。
+ */
+function restoreScrollTop() {
+  const scrollElement = getScrollElement();
+  const scrollTop = panelState.getScrollTop(PANEL_ID);
+
+  if (!scrollElement || scrollTop <= 0) {
+    return;
+  }
+
+  scrollElement.scrollTop = scrollTop;
+
+  requestAnimationFrame(() => {
+    const element = getScrollElement();
+
+    if (element && element.scrollTop !== scrollTop) {
+      element.scrollTop = scrollTop;
+    }
+  });
+}
+
+function scrollActiveRowIntoView() {
+  const key = panelState.getActiveKey(PANEL_ID);
+
+  if (!key) {
+    return;
+  }
+
+  const element = getRowElements()
+    .find(item => item.getAttribute('data-nav-row-key') === key);
+
+  element?.scrollIntoView({ block: 'nearest' });
+}
+
+function moveActiveRow(
+  direction: 'up' | 'down' | 'first' | 'last',
+  startKey?: string | null,
+) {
+  const keys = getRowKeys();
+
+  if (keys.length === 0) {
+    return;
+  }
+
+  const nextKey = moveActiveRowKey({
+    keys,
+    activeKey: startKey ?? panelState.getActiveKey(PANEL_ID),
+    direction,
+  });
+
+  if (!nextKey) {
+    return;
+  }
+
+  panelState.setActiveKey(PANEL_ID, nextKey);
+  scrollActiveRowIntoView();
+}
+
+function openActiveRow() {
+  const key = panelState.getActiveKey(PANEL_ID);
+
+  if (!key) {
+    return;
+  }
+
+  const element = getRowElements()
+    .find(item => item.getAttribute('data-nav-row-key') === key);
+
+  element?.click();
+}
+
+/** 事件落在哪一行上（行自己拿到焦点时用）。 */
+function getEventRowKey(event: KeyboardEvent): string | null {
+  const target = event.target;
+
+  if (!(target instanceof HTMLElement)) {
+    return null;
+  }
+
+  return target.closest('[data-nav-panel-row]')?.getAttribute('data-nav-row-key') ?? null;
+}
+
+function handlePanelKeydown(event: KeyboardEvent) {
+  const key = event.key;
+
+  if (key === 'ArrowDown' || key === 'ArrowUp') {
+    event.preventDefault();
+    // 方向键由面板吃掉，别让它继续往外传（免得图标轨也跟着跳）。
+    event.stopPropagation();
+    moveActiveRow(key === 'ArrowDown' ? 'down' : 'up', getEventRowKey(event));
+    return;
+  }
+
+  if (key === 'Home' || key === 'End') {
+    event.preventDefault();
+    event.stopPropagation();
+    moveActiveRow(key === 'Home' ? 'first' : 'last');
+    return;
+  }
+
+  if (key === 'Enter' || key === ' ' || event.code === 'Space') {
+    // 焦点在行上时由行自己处理（行上绑了 @keydown.enter），
+    // 这里再来一次就变成打开两遍。
+    if (getEventRowKey(event)) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    openActiveRow();
+    return;
+  }
+
+  if (key === 'Escape' || key === 'ArrowLeft') {
+    event.preventDefault();
+    event.stopPropagation();
+    emit('close');
+  }
+}
+
+function handlePanelScroll() {
+  const scrollElement = getScrollElement();
+
+  if (scrollElement) {
+    panelState.setScrollTop(PANEL_ID, scrollElement.scrollTop);
+  }
+}
+
+/** 面板卸载前把选中行与滚动位置存进共享状态。 */
+function savePanelState() {
+  const activeKey = panelState.getActiveKey(PANEL_ID);
+
+  if (activeKey) {
+    const element = getRowElements()
+      .find(item => item.getAttribute('data-nav-row-key') === activeKey);
+
+    if (element) {
+      const rect = element.getBoundingClientRect();
+
+      panelState.rememberActiveRect(PANEL_ID, {
+        top: rect.top,
+        left: rect.left,
+        width: rect.width,
+        height: rect.height,
+      });
+    }
+  }
+
+  const scrollElement = getScrollElement();
+
+  if (scrollElement) {
+    panelState.setScrollTop(PANEL_ID, scrollElement.scrollTop);
+  }
+}
 
 const favoriteItems = computed(() => userStatsStore.favorites);
 const favoriteCategories = computed(() => userStatsStore.favoriteCategories);
@@ -298,6 +579,10 @@ function getHistoryEntryProps(item: HistoryItem) {
   <div
     ref="panelRef"
     class="quick-access-panel"
+    data-nav-panel="quick-access"
+    tabindex="-1"
+    @focus="restoreActiveRow"
+    @keydown="handlePanelKeydown"
   >
     <ScrollArea class="quick-access-panel__scroll">
       <div class="quick-access-panel__content">
@@ -366,6 +651,8 @@ function getHistoryEntryProps(item: HistoryItem) {
                       <!-- FORK-MODIFICATION: 批次 58 —— 收藏条目右侧的小铅笔（悬停显现）。 -->
                       <QuickAccessEntry
                         v-bind="getFavoriteEntryProps(item)"
+                        :row-key="getRowKey(item)"
+                        :is-active="activeRowKey === getRowKey(item)"
                         :editable="true"
                         :edit-label="t('dashboard.actions.editFavorite')"
                         @open="openFavoriteItem(item)"
@@ -418,6 +705,8 @@ function getHistoryEntryProps(item: HistoryItem) {
                     <template #item="{ item }">
                       <QuickAccessEntry
                         v-bind="getTaggedEntryProps(item)"
+                        :row-key="getRowKey(item)"
+                        :is-active="activeRowKey === getRowKey(item)"
                         @open="openTaggedItem(item)"
                       />
                     </template>
@@ -443,6 +732,8 @@ function getHistoryEntryProps(item: HistoryItem) {
                     <template #item="{ item }">
                       <QuickAccessEntry
                         v-bind="getTaggedEntryProps(item)"
+                        :row-key="getRowKey(item)"
+                        :is-active="activeRowKey === getRowKey(item)"
                         @open="openTaggedItem(item)"
                       />
                     </template>
@@ -475,6 +766,8 @@ function getHistoryEntryProps(item: HistoryItem) {
                 v-for="item in frequentItems"
                 :key="item.path"
                 v-bind="getFrequentEntryProps(item)"
+                :row-key="getRowKey(item)"
+                :is-active="activeRowKey === getRowKey(item)"
                 @open="openItem(item.path, item.isFile)"
               />
             </QuickAccessSection>
@@ -502,6 +795,8 @@ function getHistoryEntryProps(item: HistoryItem) {
                 v-for="item in historyItems"
                 :key="`${item.path}::${item.openedAt}`"
                 v-bind="getHistoryEntryProps(item)"
+                :row-key="getRowKey(item)"
+                :is-active="activeRowKey === getRowKey(item)"
                 @open="openItem(item.path, item.isFile)"
               />
             </QuickAccessSection>

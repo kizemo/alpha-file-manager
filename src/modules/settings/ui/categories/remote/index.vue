@@ -7,6 +7,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 import { ref } from 'vue';
 import { resetSettingsItemStaggerIndex } from '@/utils/settings-item-stagger';
 import ConnectionsSection from './connections-section.vue';
+import NetworkDrivesSection from './network-drives-section.vue';
 import TrustedHostsSection from './trusted-hosts-section.vue';
 import type { RemoteSection } from './sections';
 
@@ -36,6 +37,15 @@ const activeSection = ref<RemoteSection | null>(null);
       会形成面板套面板。「分区信号往上抛」比「把两个组件揉成一个」改动面小得多。
     -->
     <TrustedHostsSection v-if="activeSection === 'remote'" />
+
+    <!--
+      FORK-MODIFICATION 2026-12-02（用户侧栏调整）——
+      「网络驱动器」并进这个分类，成了**第三个标签页**。
+
+      同样走「分区信号往上抛」的路子：`ConnectionsSection` 只管标签页的切换，
+      内容由这里按当前分区挂载 —— 与「信任的主机」完全同构。
+    -->
+    <NetworkDrivesSection v-if="activeSection === 'network'" />
   </div>
 </template>
 

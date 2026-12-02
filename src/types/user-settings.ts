@@ -245,6 +245,10 @@ export type UserSettings = {
   driveCard: DriveCardSettings;
   clipboard: ClipboardSettings;
   userDirectories: UserDirectoriesCustomizations;
+  // FORK-MODIFICATION 2026-12-02：个人资料文件夹的显示顺序（存 directory id）。
+  // 与 `quickAccessSectionOrder` 同一套做法：只存 id 数组，不存标题 / 路径 ——
+  // 标题与路径会变，id 才是稳定标识。
+  userDirectoryOrder?: string[];
   infusion: InfusionSettings;
   visualFilters: VisualFiltersSettings;
   settingsCurrentTab: string;
