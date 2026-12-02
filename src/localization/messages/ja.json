@@ -768,6 +768,7 @@
         "openSettings": "Remote settings",
         "connect": "Connect",
         "netdisk": "クラウドディスク",
+        "network": "ネットワークドライブ",
         "netdiskDescription": "埋め込みウィンドウで Baidu Netdisk、Quark Drive または Aliyun Drive にサインインします。資格情報は Windows DPAPI で暗号化され、この端末の外には出ません。",
         "remoteSection": "リモート接続",
         "remoteDescription": "FTP、FTPS、SFTP の接続をここで保存します。資格情報は Windows DPAPI で暗号化され、この端末の外には出ません。",
@@ -780,6 +781,8 @@
         "editConnection": "Edit this connection",
         "homeEmpty": "クラウドディスクもリモート接続もまだ設定されていません。"
       },
+      "networkDescription": "マッピング済みネットワークドライブの管理",
+      "emptyNetwork": "まだネットワークドライブはマッピングされていません",
       "trustedHosts": {
         "title": "Trusted hosts",
         "description": "Host keys you have confirmed. Remote directories only open after you trust the server here.",
@@ -1190,6 +1193,11 @@
   "video": "ビデオ",
   "drive": "ドライブ",
   "drives": "ドライブ",
+  "drivesEmpty": "利用可能なドライブがありません",
+  "personalProfile": "個人用プロファイル",
+  "personalProfileEmpty": "個人用フォルダーはありません",
+  "personalProfileSetTarget": "ターゲットを設定",
+  "personalProfileCustomize": "個人フォルダーをカスタマイズ",
   "locations": "場所",
   "reset": "リセット",
   "resetAll": "すべてリセット",
@@ -2108,6 +2116,7 @@
     "statsUnreadable": "読み取り不可"
   },
   "mapNetworkDrive": "Map network drive",
+  "networkDrives": "ネットワークドライブ",
   "mapNetworkDriveDescription": "Map a network share to a drive letter. Once it is mounted it shows up in the drive list on the left.",
   "networkDriveLetter": "Drive letter",
   "networkDriveLetterPlaceholder": "Auto",

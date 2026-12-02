@@ -60,3 +60,24 @@ export function getDriveShortLabel(mountPoint: string | null | undefined): strin
 function truncate(label: string): string {
   return label.length > MAX_LABEL_LENGTH ? `${label.slice(0, MAX_LABEL_LENGTH - 1)}…` : label;
 }
+
+/**
+ * 去掉分区名称**结尾**的盘符后缀。
+ *
+ * Rust 侧生成的分区名形如 `Windows (C:)` / `Local Disk (D:)` / `Network Drive (Z:)`。
+ * 侧栏的驱动器面板已经在图标后面单独显示了盘符字母，名称里再带一遍就成了重复。
+ *
+ * 只削掉结尾的 `(X:)`：名称中间出现的括号不受影响；
+ * 名称本身就是一个光秃秃的盘符时，削完会变空，那就原样保留。
+ */
+export function stripDriveLetterSuffix(name: string | null | undefined): string {
+  const value = (name ?? '').trim();
+
+  if (value === '') {
+    return '';
+  }
+
+  const stripped = value.replace(/\s*\([A-Za-z]:\)\s*$/, '').trim();
+
+  return stripped === '' ? value : stripped;
+}

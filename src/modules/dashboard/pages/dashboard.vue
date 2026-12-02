@@ -46,7 +46,6 @@ import { checkFavoritePath, normalizeFavoritePathInput } from '@/utils/favorite-
 import EntryCardTags from '@/modules/dashboard/components/entry-card-tags.vue';
 // FORK-MODIFICATION 2026-10-23：移植 upstream `3eca4c17` 的「给现有卡片加信息」四项。
 // 这里只动信息层，不换页面骨架：标签页、分类分组、条目卡片结构全部保持原样。
-import DashboardTaggedItemMeta from '@/modules/dashboard/components/dashboard-tagged-item-meta.vue';
 import DashboardConfirmDialog from '@/modules/dashboard/components/dashboard-confirm-dialog.vue';
 import { provideDashboardEntryPreviews } from '@/modules/dashboard/composables/use-dashboard-entry-previews';
 import {
@@ -56,8 +55,9 @@ import {
 import { formatDashboardRelativeTime } from '@/utils/dashboard-relative-time';
 import { resolveFavoriteDisplayName } from '@/utils/favorite-display-name';
 // FORK-MODIFICATION 2026-10-31：拖放落点判定（指针落在目标框的哪一半）。
-import { getDropPlacement, getElementRect } from '@/modules/dashboard/utils/drop-placement';
+// FORK-MODIFICATION 2026-12-03：落点判定搬进 use-pointer-drag-reorder，这里只留类型。
 import type { DropPlacement } from '@/stores/storage/utils/favorites-order';
+import { usePointerDragReorder } from '@/modules/dashboard/composables/use-pointer-drag-reorder';
 import FileBrowserConflictDialog from '@/modules/navigator/components/file-browser/file-browser-conflict-dialog.vue';
 import FileBrowserTopLevelConflictDialog from '@/modules/navigator/components/file-browser/file-browser-top-level-conflict-dialog.vue';
 import type {
@@ -475,9 +475,17 @@ async function handleMoveFavoriteToCategory(path: string, categoryId: string | n
 //   - 拖拽          → store.reorderFavoriteCategories / reorderFavorites
 // 两条路径最后都走 store 的 saveStats()，所以都真的落盘到 user-stats.json。
 //
-// 拖拽状态：同时只会有一种拖拽在跑 —— 拖分类时 draggedCategoryId 有值，
-// 拖收藏条目时 draggedFavoritePath 有值。两者互斥，所以同一个 dragover
-// 事件里不会同时命中两种落点。
+// FORK-MODIFICATION: 2026-12-03 —— 拖拽改成**指针事件**。
+//
+// 原来这里是 HTML5 拖放（draggable + dragstart/dragover/drop）。Windows 下这条路
+// 根本不通：Tauri 默认在 WebView2 上装原生 OLE 拖放处理器（dragDropEnabled 默认
+// true），它在事件到达页面前就把拖放吃掉 —— dragstart 会触发，dragover / drop /
+// dragleave 永远不来，于是既没有落点指示也落不下去。
+// 外部文件拖入（资源管理器 → 窗口）用的正是 Tauri 的原生事件、不能关掉，
+// 于是页面内的排序只能自己跟踪 pointermove / pointerup。
+//
+// 落点判定仍然沿用 drop-placement.ts 的语义：沿排列方向分成两半，横向网格用
+// 左右（插到它前面 / 后面），竖排的分类分区用上下。
 const draggedCategoryId = ref<string | null>(null);
 const draggedFavoritePath = ref<string | null>(null);
 const categoryDropTargetKey = ref<string | null>(null);
@@ -495,51 +503,93 @@ function clearFavoriteDropTarget() {
   favoriteDropPlacement.value = null;
 }
 
-// FORK-MODIFICATION: 2026-10-31 —— 拖拽离开落点时收起指示线。
-// `relatedTarget` 是**即将进入**的元素：指针只是挪到落点内部的子元素上时，
-// 不算离开，指示线要留着；真正离开整个落点才清。
-function handleCategoryDragLeave(event: DragEvent, section: FavoriteSection) {
-  if (categoryDropTargetKey.value !== section.key) {
+// 落点判定要拿到候选元素的矩形，所以登记一下 DOM 元素。
+// 用 Map 而不是响应式对象：拖拽过程中只读，不需要触发渲染。
+const favoriteItemElements = new Map<string, HTMLElement>();
+const categorySectionElements = new Map<string, HTMLElement>();
+
+function setFavoriteItemElement(path: string, element: unknown) {
+  if (element instanceof HTMLElement) {
+    favoriteItemElements.set(path, element);
     return;
   }
 
-  const current = getEventElement(event);
-  const related = event.relatedTarget;
+  favoriteItemElements.delete(path);
+}
 
-  if (current && related instanceof Node && current.contains(related)) {
+function setCategorySectionElement(key: string, element: unknown) {
+  if (element instanceof HTMLElement) {
+    categorySectionElements.set(key, element);
     return;
   }
 
-  clearCategoryDropTarget();
+  categorySectionElements.delete(key);
 }
 
-function handleFavoriteDragLeave(event: DragEvent, item: FavoriteItem) {
-  if (favoriteDropTargetPath.value !== item.path) {
-    return;
-  }
+// 收藏条目：横向多列网格，落点按左右两半判。
+const favoritePointerDrag = usePointerDragReorder({
+  axis: 'horizontal',
+  getTargets: (draggedPath) => {
+    const section = favoriteSections.value.find(
+      candidate => candidate.items.some(item => item.path === draggedPath),
+    );
 
-  const current = getEventElement(event);
-  const related = event.relatedTarget;
+    if (!section) {
+      return [];
+    }
 
-  if (current && related instanceof Node && current.contains(related)) {
-    return;
-  }
+    return section.items
+      .map(item => favoriteItemElements.get(item.path))
+      .filter((element): element is HTMLElement => Boolean(element));
+  },
+  getTargetKey: element => element.dataset.favoritePath ?? null,
+  onHover: (targetPath, placement) => {
+    favoriteDropTargetPath.value = targetPath;
+    favoriteDropPlacement.value = placement;
+  },
+  onDrop: (draggedPath, targetPath, placement) => {
+    void userStatsStore.reorderFavorites(draggedPath, targetPath, placement);
+  },
+  onFinish: () => {
+    draggedFavoritePath.value = null;
+    clearFavoriteDropTarget();
+  },
+});
 
-  clearFavoriteDropTarget();
-}
+// 收藏分类：竖排列表，落点按上下两半判。
+const categoryPointerDrag = usePointerDragReorder({
+  axis: 'vertical',
+  getTargets: () => {
+    const elements: HTMLElement[] = [];
 
-function getEventElement(event: Event): Element | null {
-  return event.currentTarget instanceof Element ? event.currentTarget : null;
-}
+    for (const section of favoriteSections.value) {
+      // 「未分类」是虚拟分区，永远排在最后，没有可换位的对象。
+      if (!section.category) {
+        continue;
+      }
 
-// 拖放落点只看指针坐标。抽出来是为了让「取指针位置」在四处调用点写法一致 ——
-// 对象字面量一个属性一行，是本仓 eslint 的硬规矩。
-function getPointerPosition(event: DragEvent) {
-  return {
-    x: event.clientX,
-    y: event.clientY,
-  };
-}
+      const element = categorySectionElements.get(section.key);
+
+      if (element) {
+        elements.push(element);
+      }
+    }
+
+    return elements;
+  },
+  getTargetKey: element => element.dataset.favoriteSection ?? null,
+  onHover: (targetKey, placement) => {
+    categoryDropTargetKey.value = targetKey;
+    categoryDropPlacement.value = placement;
+  },
+  onDrop: (draggedId, targetId, placement) => {
+    void userStatsStore.reorderFavoriteCategories(draggedId, targetId, placement);
+  },
+  onFinish: () => {
+    draggedCategoryId.value = null;
+    clearCategoryDropTarget();
+  },
+});
 
 /**
  * 分类能不能上移 / 下移。只看**真实分类**列表 ——
@@ -563,115 +613,20 @@ async function handleMoveFavoriteCategoryDown(category: FavoriteCategory) {
   await userStatsStore.moveFavoriteCategory(category.id, 1);
 }
 
-function handleCategoryDragStart(category: FavoriteCategory) {
+function handleCategoryPointerDown(category: FavoriteCategory, event: PointerEvent) {
+  favoritePointerDrag.cancel();
   draggedCategoryId.value = category.id;
   draggedFavoritePath.value = null;
   clearFavoriteDropTarget();
+  categoryPointerDrag.startDrag(event, category.id);
 }
 
-function handleCategoryDragEnd() {
-  draggedCategoryId.value = null;
-  clearCategoryDropTarget();
-}
-
-function handleCategoryDragOver(event: DragEvent, section: FavoriteSection) {
-  // 「未分类」是虚拟分区，不接受落点。
-  if (!draggedCategoryId.value || !section.category) {
-    return;
-  }
-
-  event.preventDefault();
-
-  if (event.dataTransfer) {
-    event.dataTransfer.dropEffect = 'move';
-  }
-
-  const rect = getElementRect(getEventElement(event));
-
-  if (!rect) {
-    return;
-  }
-
-  // 竖排列表：落在上半区 → 插到目标分类前面，下半区 → 插到后面。
-  categoryDropTargetKey.value = section.key;
-  categoryDropPlacement.value = getDropPlacement(
-    getPointerPosition(event),
-    rect,
-    'vertical',
-  );
-}
-
-async function handleCategoryDrop(event: DragEvent, section: FavoriteSection) {
-  const draggedId = draggedCategoryId.value;
-  const rect = getElementRect(getEventElement(event));
-  const placement = rect
-    ? getDropPlacement(getPointerPosition(event), rect, 'vertical')
-    : 'before';
-
-  handleCategoryDragEnd();
-
-  if (!draggedId || !section.category) {
-    return;
-  }
-
-  event.preventDefault();
-
-  await userStatsStore.reorderFavoriteCategories(draggedId, section.category.id, placement);
-}
-
-function handleFavoriteDragStart(item: FavoriteItem) {
+function handleFavoritePointerDown(item: FavoriteItem, event: PointerEvent) {
+  categoryPointerDrag.cancel();
   draggedFavoritePath.value = item.path;
   draggedCategoryId.value = null;
   clearCategoryDropTarget();
-}
-
-function handleFavoriteDragEnd() {
-  draggedFavoritePath.value = null;
-  clearFavoriteDropTarget();
-}
-
-function handleFavoriteDragOver(event: DragEvent, item: FavoriteItem) {
-  if (!draggedFavoritePath.value) {
-    return;
-  }
-
-  event.preventDefault();
-
-  if (event.dataTransfer) {
-    event.dataTransfer.dropEffect = 'move';
-  }
-
-  const rect = getElementRect(getEventElement(event));
-
-  if (!rect) {
-    return;
-  }
-
-  // grid 是行优先排列：落在卡片左半区 → 插到它前面，右半区 → 插到后面。
-  favoriteDropTargetPath.value = item.path;
-  favoriteDropPlacement.value = getDropPlacement(
-    getPointerPosition(event),
-    rect,
-    'horizontal',
-  );
-}
-
-async function handleFavoriteDrop(event: DragEvent, item: FavoriteItem) {
-  const draggedPath = draggedFavoritePath.value;
-  const rect = getElementRect(getEventElement(event));
-  const placement = rect
-    ? getDropPlacement(getPointerPosition(event), rect, 'horizontal')
-    : 'before';
-
-  handleFavoriteDragEnd();
-
-  if (!draggedPath) {
-    return;
-  }
-
-  event.preventDefault();
-
-  await userStatsStore.reorderFavorites(draggedPath, item.path, placement);
+  favoritePointerDrag.startDrag(event, item.path);
 }
 
 // FORK-MODIFICATION: 批次 37 —— 可见名与 a11y 标签必须一致：
@@ -984,14 +939,13 @@ function requestRemoveTaggedItem(item: TaggedItem, sectionTagId: string) {
                    排序的语义单位是「分类」本身，分区里还压着一堆收藏卡片，
                    拿整个分区的高度判断插到前一个还是后一个分类会算错。 -->
               <div
+                :ref="element => setCategorySectionElement(section.key, element)"
                 class="dashboard-page__tagged-section-head"
+                :data-favorite-section="section.key"
                 :class="{
                   'dashboard-page__tagged-section-head--drop-before': categoryDropTargetKey === section.key && categoryDropPlacement === 'before',
                   'dashboard-page__tagged-section-head--drop-after': categoryDropTargetKey === section.key && categoryDropPlacement === 'after',
                 }"
-                @dragover="handleCategoryDragOver($event, section)"
-                @drop="handleCategoryDrop($event, section)"
-                @dragleave="handleCategoryDragLeave($event, section)"
               >
                 <DashboardCategorySectionHeader
                   :name="section.category?.name ?? t('dashboard.actions.uncategorized')"
@@ -1003,8 +957,7 @@ function requestRemoveTaggedItem(item: TaggedItem, sectionTagId: string) {
                   @delete-category="handleDeleteCategory"
                   @move-up="handleMoveFavoriteCategoryUp"
                   @move-down="handleMoveFavoriteCategoryDown"
-                  @drag-start="handleCategoryDragStart"
-                  @drag-end="handleCategoryDragEnd"
+                  @drag-start="handleCategoryPointerDown"
                 />
               </div>
               <div class="dashboard-page__items-grid">
@@ -1014,14 +967,14 @@ function requestRemoveTaggedItem(item: TaggedItem, sectionTagId: string) {
                 <div
                   v-for="(item, itemIndex) in section.items"
                   :key="item.path"
+                  :ref="element => setFavoriteItemElement(item.path, element)"
                   class="dashboard-page__favorite-item"
+                  :data-favorite-path="item.path"
                   :class="{
                     'dashboard-page__favorite-item--drop-before': favoriteDropTargetPath === item.path && favoriteDropPlacement === 'before',
                     'dashboard-page__favorite-item--drop-after': favoriteDropTargetPath === item.path && favoriteDropPlacement === 'after',
+                    'dashboard-page__favorite-item--dragging': favoritePointerDrag.isDragging && draggedFavoritePath === item.path,
                   }"
-                  @dragover="handleFavoriteDragOver($event, item)"
-                  @drop="handleFavoriteDrop($event, item)"
-                  @dragleave="handleFavoriteDragLeave($event, item)"
                 >
                   <DirEntryInteractive
                     :path="item.path"
@@ -1049,11 +1002,9 @@ function requestRemoveTaggedItem(item: TaggedItem, sectionTagId: string) {
                         :drag-label="t('dashboard.actions.dragToReorder')"
                         :move-up-label="getFavoriteMoveUpLabel(item)"
                         :move-down-label="getFavoriteMoveDownLabel(item)"
-                        drag-image-selector=".entry-card"
                         @move-up="handleMoveFavorite(item.path, -1)"
                         @move-down="handleMoveFavorite(item.path, 1)"
-                        @drag-start="handleFavoriteDragStart(item)"
-                        @drag-end="handleFavoriteDragEnd"
+                        @drag-start="handleFavoritePointerDown(item, $event)"
                       />
                       <DashboardEntryActionsMenu
                         :can-move-up="canMoveWithinGroup(section.items, item.path, -1)"
@@ -1069,10 +1020,8 @@ function requestRemoveTaggedItem(item: TaggedItem, sectionTagId: string) {
                         @rename-favorite="openFavoriteEditDialog(item)"
                         @remove="requestRemoveFavorite(item.path, $event)"
                       />
-                      <!-- FORK-MODIFICATION 2026-10-23：类型 + 「添加于 X 前」 -->
-                      <template #meta>
-                        <DashboardTaggedItemMeta :item="item" />
-                      </template>
+                      <!-- FORK-MODIFICATION: 2026-12-03 —— 用户口径：收藏卡片只保留「标题 + 路径」两行，
+                           第三行（类型图标 + 类型名，如「文件夹」）去掉。 -->
                     </EntryCard>
                   </DirEntryInteractive>
                 </div>
@@ -1162,10 +1111,8 @@ function requestRemoveTaggedItem(item: TaggedItem, sectionTagId: string) {
                       @move-down="handleMoveTaggedItem(section, item.path, 1)"
                       @remove="requestRemoveTaggedItem(item, section.tag.id)"
                     />
-                    <!-- FORK-MODIFICATION 2026-10-23：类型 + 「添加于 X 前」 -->
-                    <template #meta>
-                      <DashboardTaggedItemMeta :item="item" />
-                    </template>
+                    <!-- FORK-MODIFICATION: 2026-12-03 —— 用户口径：标记卡片只保留「标题 + 路径」两行，
+                         第三行（类型图标 + 类型名，如「文件夹」）去掉。 -->
                   </EntryCard>
                 </DirEntryInteractive>
               </div>
@@ -1426,6 +1373,18 @@ function requestRemoveTaggedItem(item: TaggedItem, sectionTagId: string) {
 .dashboard-page__favorite-item {
   position: relative;
   min-width: 0;
+}
+
+/* FORK-MODIFICATION: 2026-12-03 —— 指针拖拽期间禁止选中文本、光标变抓手。 */
+html.dashboard-pointer-dragging,
+html.dashboard-pointer-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
+/* FORK-MODIFICATION: 2026-12-03 —— 正在被拖动的那张收藏卡片。 */
+.dashboard-page__favorite-item--dragging {
+  opacity: 0.5;
 }
 
 .dashboard-page__favorite-item--drop-before::before,

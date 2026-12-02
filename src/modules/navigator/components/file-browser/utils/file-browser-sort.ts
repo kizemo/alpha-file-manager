@@ -19,6 +19,16 @@ export type FileBrowserEntrySortTagContext = {
   tags: ItemTag[];
   taggedItems: TaggedItem[];
   getLinkSortFields?: (entry: DirEntry) => LinkMetadataSortFields;
+  /**
+   * 「大小」排序的取值函数。
+   *
+   * 排序用的必须是**界面上显示的那个大小**：目录的大小是异步算出来的
+   * （`dirSizesStore`），entry 里的静态 `size` 对目录恒为 0。
+   *
+   * 由调用方注入，且必须在 computed 里调用 —— 它对 store 的读取会被 Vue
+   * 记成依赖，目录大小算完时列表会自动重排。
+   */
+  getSizeBytes?: (entry: DirEntry) => number;
 };
 
 const nameCollator = new Intl.Collator(undefined, { numeric: true });
@@ -35,6 +45,36 @@ export function getFileBrowserEntryResolvedSizeBytes(entry: DirEntry, dirSizesSt
   const sizeInfo = dirSizesStore.getSize(entry.path);
 
   if (sizeInfo && (sizeInfo.status === 'Complete' || (sizeInfo.status === 'Loading' && sizeInfo.size > 0))) {
+    return sizeInfo.size;
+  }
+
+  return 0;
+}
+
+/**
+ * 「大小」排序用的取值。
+ *
+ * 与 `getFileBrowserEntryResolvedSizeBytes` 的差别只在**目录**上：
+ * 排序必须读 `dirSizesStore` 里异步算出来的大小 —— 那才是列表里显示的那个数。
+ * 只读 entry 的静态 size 的话，目录永远是 0，点了「大小」看上去就是「没反应」。
+ *
+ * 目录大小的状态口径与列表显示保持一致：
+ * - `Complete` / `Partial`：用算出来的字节数（Partial 是下界）；
+ * - `Loading`：用当前已算到的字节数（还没开始算就是 0）；
+ * - 其余（`Error` / 未知）：0。
+ */
+export function getFileBrowserEntrySortSizeBytes(entry: DirEntry, dirSizesStore: DirSizesStore): number {
+  if (entry.is_file || entry.drive_metadata) {
+    return Number(entry.size) || 0;
+  }
+
+  const sizeInfo = dirSizesStore.getSize(entry.path);
+
+  if (!sizeInfo) {
+    return 0;
+  }
+
+  if (sizeInfo.status === 'Complete' || sizeInfo.status === 'Partial' || sizeInfo.status === 'Loading') {
     return sizeInfo.size;
   }
 
@@ -119,8 +159,14 @@ export function sortFileBrowserEntries(
       comparison = itemsA - itemsB;
     }
     else if (column === 'size') {
-      const sizeA = getFileBrowserEntryStaticSizeBytes(entryA);
-      const sizeB = getFileBrowserEntryStaticSizeBytes(entryB);
+      // FORK-MODIFICATION: 2026-12-03 —— 「大小」排序读的是**界面上显示的那个大小**。
+      //
+      // 目录的大小由 dirSizesStore 异步算出来，entry 的静态 size 对目录恒为 0；
+      // 只读静态值 ⇒ 目录之间永远并列，点了「大小」看着就是「没反应」。
+      // 取值函数由调用方注入（在 computed 里调用 ⇒ 目录大小算完会自动重排）。
+      const getSizeBytes = tagContext?.getSizeBytes ?? getFileBrowserEntryStaticSizeBytes;
+      const sizeA = getSizeBytes(entryA);
+      const sizeB = getSizeBytes(entryB);
       comparison = sizeA - sizeB;
     }
     else if (column === 'modified') {

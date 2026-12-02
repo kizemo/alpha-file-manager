@@ -105,3 +105,67 @@ schema=35 startup=last lastRoute={"fullPageId":"","name":"navigator"}
 | 截图器（已打等待补丁） | `.superpowers/sdd/afm-capture-only.ps1` |
 | 用户设置备份 | `.superpowers/sdd/nohome-user-settings.backup.json` |
 | 上游排批文档 | `docs/plan-2026-12-03-batch93-upstream-roadmap.md` |
+
+---
+
+## 9. 收口补记（2026-12-01 下午会话）：§6.1 合成前置态 A/B 真机取证已跑通
+
+**结论：A 支（旧默认 `home` 被迁移改写）真机证据成立，§6.1 未做项关闭。**
+B 支（用户自选值不被改写）已有 §5 的真实设置实证，两支合起来覆盖迁移口径全部分支。
+
+### 9.1 运行方式与结果（数字均当场盘上回读）
+
+- 运行器：**pwsh 7**（`C:\Users\Duanyi\AppData\Local\Microsoft\WindowsApps\Microsoft.PowerShell_8wekyb3d8bbwe\pwsh.exe`）
+  `-NoProfile -ExecutionPolicy Bypass -File .superpowers\sdd\nohome-verify.ps1`，**EXITCODE=0**。
+  日志：`.superpowers/sdd/nohome-ab-run.log`（stderr 文件 `nohome-ab-run.err` 为空）。
+- 桌面闸门：`desktop_gate=PASS signal-based`（screens=1、主屏 2194×1234、shell_window=131486、
+  foreground_window=590578、UserInteractive=True）；桌面名 API 在本机依旧不可用（已知坑，§7.7）。
+- 被测 exe：`src-tauri\target\release\alpha-file-manager.exe` = **89,113,088 B / 2026-12-01 14:06:45**
+  （任务③的构建，已含任务①全部改动，无需重打包）。
+- 前置态写入：`pre_schemaVersion=34 / pre_startupPage=home / pre_lastRoute_name=navigator`。
+- 启动与截图：app_pid=273992，窗口 area=8114400、waited_s=0，`capturer_exit=0`。
+- **迁移回读：`post_schemaVersion=35 / post_startupPage=navigator / post_lastRoute_name=navigator`**
+  ⇒ 「仅旧默认值 home 才改写为 navigator」在真机成立。
+- 恢复：脚本内 `restored_schemaVersion=35 / restored_startupPage=last / DONE=ok`；
+  **独立复核**（脚本外重读盘）：进程数=0、真实设置与备份均 **8,318 B**、
+  `RESTORE_HASH_EQUAL=True`（SHA256 逐字节一致）、schema=35 / startup=last / lastRoute=navigator、顶层键 84 个。
+
+### 9.2 截图目验（describe_images，本模型不能直接读图）
+
+- 截图：`.superpowers/sdd/nohome-testA.png` = **262,654 B / 2026-12-01 14:56:11**。
+- VQA 参数：`.superpowers/sdd/nohome-ab-vqa-args.json`。
+- 目验结论：左侧导航自上而下为 logo、导航器（文件夹图标，**高亮**）、快速访问、设置、扩展、网盘 + 底部盘符；
+  **左导航无「主页 / Home」条目**（房子图标只出现在内容区顶部路径工具栏，属工具栏控件，不是侧栏入口，不影响判据）；
+  内容区为「位置」页（标签页「位置」、路径 `sfm://locations`），分区自上而下：
+  分区 5 / 设备 1 / 网盘 3 / 远程连接 3 / 个人文件 7（顺带复证任务③分区在位）。
+  ⇒ 合成旧默认用户启动后**落在导航器而非主页**，界面判据通过。
+
+### 9.3 运行前修掉的一个真实隐患：备份过期
+
+- 旧备份 `nohome-user-settings.backup.json`（2026-11-30 22:23:03）还是 **schema=34**，
+  而真实设置已被应用迁到 **schema=35**（2026-12-01 14:07:37）——直接跑脚本会把用户设置**回退到旧 schema**。
+- 处置：确认 AFM 进程为 0 后，把旧备份另存为 `.superpowers/sdd/nohome-user-settings.backup.schema34.json`，
+  再用当前真实设置刷新备份（刷新后哈希一致=True），然后才跑脚本。恢复终态即用户最新真实状态。
+
+### 9.4 本轮工具坑（续 §7）
+
+1. **`nohome-verify.ps1` 必须用 pwsh 7 跑**：脚本第 144 行 `-Encoding utf8NoBOM` 是 PS7 专属枚举，
+   PS 5.1 会在参数绑定直接失败（历轮 A/B 未跑通的具体原因未逐一复盘，此为本轮确认的硬约束）。
+   截图子步骤仍由脚本内部切到 PS 5.1 执行，不受影响。
+2. **跑任何「备份→灌夹具→恢复」脚本前，先比对备份与真实文件**（哈希/schema/字节数）：
+   备份可能落后于真实状态（本轮落后一个 schema 版本）。刷新备份必须在杀净应用进程之后。
+3. 脚本 `backup_bytes` verdict 打印的是 `Get-Content -Raw` 的**字符数**（8056），不是文件字节数（8318），
+   回读核对时别把两者混用。
+
+### 9.5 证据路径（全路径）
+
+```
+F:\soft\00selfmade\filemanager\sigma-file-manager\.superpowers\sdd\nohome-ab-run.log
+F:\soft\00selfmade\filemanager\sigma-file-manager\.superpowers\sdd\nohome-ab-run.err
+F:\soft\00selfmade\filemanager\sigma-file-manager\.superpowers\sdd\nohome-testA.png
+F:\soft\00selfmade\filemanager\sigma-file-manager\.superpowers\sdd\nohome-ab-vqa-args.json
+F:\soft\00selfmade\filemanager\sigma-file-manager\.superpowers\sdd\nohome-user-settings.backup.json
+F:\soft\00selfmade\filemanager\sigma-file-manager\.superpowers\sdd\nohome-user-settings.backup.schema34.json
+```
+
+本轮未改任何产品代码、未提交（docs 按既有惯例留盘未提交）；relay 脏改动未触碰。

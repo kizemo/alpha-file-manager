@@ -5,7 +5,7 @@ Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useExtensionsStore } from '@/stores/runtime/extensions';
 import { PageIframeLayout } from '@/layouts';
 import { invokeAsExtension } from '@/modules/extensions/runtime/extension-invoke';
@@ -25,6 +25,7 @@ type IframeContent = {
 defineOptions({ name: 'ExtensionPage' });
 
 const route = useRoute();
+const router = useRouter();
 const extensionsStore = useExtensionsStore();
 
 const fullPageId = computed(() => route.params.fullPageId as string);
@@ -82,6 +83,25 @@ async function resolveIframeContent() {
 }
 
 watch([rawUrl, fullPageId], resolveIframeContent, { immediate: true });
+
+// FORK-MODIFICATION 2026-12-01（批次 95，上游 #655）：
+// 扩展页对应的扩展被卸载后，老书签 / 深链会停在一个**白屏**里。
+// 这里把「页面确实不存在」的情况送回首页。
+//
+// 必须等 `extensionsStore.isInitialized` 为真再判定 —— 扩展还没加载完的时候
+// `sidebarPages` 本来就是空的，这时候踢走会把「加载中」误判成「不存在」。
+//
+// 首页路由名取自 `src/router/routes.ts` 的 `homeRoute`（name: 'home'）——
+// 它虽然退出了左侧导航，但路由仍在表里，老书签和快捷键依然可达。
+watch(
+  () => extensionsStore.isInitialized && !pageRegistration.value,
+  (pageIsMissing) => {
+    if (pageIsMissing && route.name === 'extension-page') {
+      void router.replace({ name: 'home' });
+    }
+  },
+  { immediate: true },
+);
 </script>
 
 <template>

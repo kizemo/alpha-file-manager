@@ -181,12 +181,28 @@ export const useSettingsStore = defineStore('settings', () => {
   const userSettingsStore = useUserSettingsStore();
   const platformStore = usePlatformStore();
 
+  // FORK-MODIFICATION 2026-12-03：深链分类覆盖。
+  //
+  // 扩展功能并入设置页「拓展功能」分类后，旧地址 `/extensions` 改成重定向到
+  // `/settings?settingsCategory=extensions`，设置页据此选中对应分类。
+  // 这个覆盖值只在内存里（不落盘）：它表达的是「这一次通过深链进入」，
+  // 用户一旦手动切分类（setCurrentTab）就立刻让位给用户的选择。
+  const routeCategory = ref<string | null>(null);
+
   const currentTab = computed({
-    get: () => normalizeSettingsTabName(userSettingsStore.userSettings.settingsCurrentTab),
+    get: () => {
+      const override = routeCategory.value;
+
+      if (override && settingsTabs.some(tab => tab.name === override)) {
+        return override;
+      }
+
+      return normalizeSettingsTabName(userSettingsStore.userSettings.settingsCurrentTab);
+    },
     set: (value: string) => {
-      const normalizedValue = normalizeSettingsTabName(value);
-      userSettingsStore.userSettings.settingsCurrentTab = normalizedValue;
-      userSettingsStore.setUserSettingsStorage('settingsCurrentTab', normalizedValue);
+      // 用户手动切分类 → 深链覆盖失效。
+      routeCategory.value = null;
+      persistCurrentTab(value);
     },
   });
 
@@ -566,8 +582,11 @@ export const useSettingsStore = defineStore('settings', () => {
 
     const normalizedStoredTab = normalizeSettingsTabName(userSettingsStore.userSettings.settingsCurrentTab);
 
+    // FORK-MODIFICATION 2026-12-03：init() 用 persistCurrentTab 而不是 setCurrentTab。
+    // setCurrentTab 会清掉深链覆盖（routeCategory），那样 `/extensions` 重定向进来的
+    // 分类会在磁盘设置异步加载完成后被回落掉；init() 只做归一化，不该覆盖用户的选择。
     if (normalizedStoredTab !== userSettingsStore.userSettings.settingsCurrentTab) {
-      setCurrentTab(normalizedStoredTab);
+      persistCurrentTab(normalizedStoredTab);
     }
 
     // FORK-MODIFICATION 2026-11-08：判据换成导航页签列表，理由见 resolveSettingsTabAfterInit。
@@ -577,7 +596,7 @@ export const useSettingsStore = defineStore('settings', () => {
     );
 
     if (resolvedTab !== currentTab.value) {
-      setCurrentTab(resolvedTab);
+      persistCurrentTab(resolvedTab);
     }
 
     isInitialized.value = true;
@@ -598,8 +617,29 @@ export const useSettingsStore = defineStore('settings', () => {
 
   const currentTabSections = computed(() => filteredSections.value);
 
+  function persistCurrentTab(tab: string) {
+    const normalizedValue = normalizeSettingsTabName(tab);
+    userSettingsStore.userSettings.settingsCurrentTab = normalizedValue;
+    userSettingsStore.setUserSettingsStorage('settingsCurrentTab', normalizedValue);
+  }
+
   function setCurrentTab(tab: string) {
     currentTab.value = tab;
+  }
+
+  /**
+   * FORK-MODIFICATION 2026-12-03：深链指定的分类（`?settingsCategory=`）。
+   *
+   * 覆盖值只在内存里、不落盘：它表达的是「这一次通过深链进入」。
+   * 非法分类一律忽略（返回 false），避免深链把设置页带到不存在的分类上。
+   */
+  function setRouteCategory(category: string): boolean {
+    if (!settingsTabs.some(tab => tab.name === category)) {
+      return false;
+    }
+
+    routeCategory.value = category;
+    return true;
   }
 
   function clearSearch() {
@@ -614,9 +654,11 @@ export const useSettingsStore = defineStore('settings', () => {
     isInitialized,
     filteredSections,
     currentTabSections,
+    routeCategory,
     init,
     getSectionsForCategory,
     setCurrentTab,
+    setRouteCategory,
     clearSearch,
   };
 });

@@ -768,6 +768,7 @@
         "openSettings": "Remote settings",
         "connect": "Connect",
         "netdisk": "Netzlaufwerke",
+        "network": "Netzlaufwerke",
         "netdiskDescription": "Melden Sie sich im eingebetteten Fenster bei Baidu Netdisk, Quark Drive oder Aliyun Drive an. Zugangsdaten werden mit Windows DPAPI verschlüsselt und verlassen diesen Rechner nie.",
         "remoteSection": "Remote-Verbindungen",
         "remoteDescription": "Speichern Sie hier FTP-, FTPS- und SFTP-Verbindungen. Zugangsdaten werden mit Windows DPAPI verschlüsselt und verlassen diesen Rechner nie.",
@@ -780,6 +781,8 @@
         "editConnection": "Edit this connection",
         "homeEmpty": "Noch keine Netzlaufwerke oder Remote-Verbindungen eingerichtet."
       },
+      "networkDescription": "Zugeordnete Netzlaufwerke verwalten",
+      "emptyNetwork": "Es wurden noch keine Netzlaufwerke zugeordnet",
       "trustedHosts": {
         "title": "Trusted hosts",
         "description": "Host keys you have confirmed. Remote directories only open after you trust the server here.",
@@ -1190,6 +1193,11 @@
   "video": "Video",
   "drive": "Laufwerk",
   "drives": "Laufwerke",
+  "drivesEmpty": "Keine Laufwerke verfügbar",
+  "personalProfile": "Persönliches Profil",
+  "personalProfileEmpty": "Keine persönlichen Ordner",
+  "personalProfileSetTarget": "Ziel festlegen",
+  "personalProfileCustomize": "Persönlichen Ordner anpassen",
   "locations": "Standorte",
   "reset": "Zurücksetzen",
   "resetAll": "Alle zurücksetzen",
@@ -2108,6 +2116,7 @@
     "statsUnreadable": "nicht lesbar"
   },
   "mapNetworkDrive": "Map network drive",
+  "networkDrives": "Netzlaufwerk",
   "mapNetworkDriveDescription": "Map a network share to a drive letter. Once it is mounted it shows up in the drive list on the left.",
   "networkDriveLetter": "Drive letter",
   "networkDriveLetterPlaceholder": "Auto",

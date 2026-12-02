@@ -14,6 +14,7 @@ import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import { DEFAULT_SCAN_DEPTH } from '@/stores/schemas/user-settings';
 import { useUserStatsStore } from '@/stores/storage/user-stats';
 import {
+  getFileBrowserEntrySortSizeBytes,
   sortFileBrowserEntries,
   type FileBrowserEntrySortTagContext,
 } from '@/modules/navigator/components/file-browser/utils/file-browser-sort';
@@ -141,6 +142,18 @@ export function useFileBrowserEntries(
       if (column === 'items') {
         void itemCountsStore.sortRevision;
         entriesForSort = items.map(entry => itemCountsStore.mergeEntry(entry));
+      }
+
+      // FORK-MODIFICATION: 2026-12-03 —— 「大小」排序接上目录大小的真实来源。
+      //
+      // 目录大小是异步算的（dirSizesStore），entry 里的静态 size 对目录恒为 0；
+      // 排序若只读静态值，点了「大小」看上去就是「没反应」。
+      //
+      // 这个取值函数是在 computed **内部**调用的 ⇒ 它对 dirSizesStore 的读取
+      // 会被 Vue 记成依赖：目录大小算完（或扫描进度变化）时列表自动重排，
+      // 不需要额外的修订号来触发。
+      if (column === 'size') {
+        sortContext.getSizeBytes = entry => getFileBrowserEntrySortSizeBytes(entry, dirSizesStore);
       }
 
       if (isLinkMetadataSortColumn(column) && linkMetadataStore.sortRevision >= 0) {

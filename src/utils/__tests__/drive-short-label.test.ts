@@ -3,7 +3,7 @@
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 import { describe, expect, it } from 'vitest';
-import { getDriveShortLabel } from '../drive-short-label';
+import { getDriveShortLabel, stripDriveLetterSuffix } from '../drive-short-label';
 
 describe('getDriveShortLabel', () => {
   it('returns the drive letter without the colon', () => {
@@ -62,5 +62,37 @@ describe('getDriveShortLabel', () => {
 
     expect(labels).toEqual(['C', 'D', 'E', 'F']);
     expect(new Set(labels).size).toBe(labels.length);
+  });
+});
+
+// FORK-MODIFICATION: 2026-12-03 —— 驱动器悬停菜单去掉重复盘符。
+//
+// 用户口径：图标后面已经显示了分区编号（C、D……），分区名称后面的 (C:) / (D:)
+// 是重复。Rust 侧生成的名称形如 `Windows (C:)`，展示层负责削掉尾部那一段。
+describe('stripDriveLetterSuffix', () => {
+  it('removes the trailing drive letter from a partition name', () => {
+    expect(stripDriveLetterSuffix('Windows (C:)')).toBe('Windows');
+    expect(stripDriveLetterSuffix('Local Disk (D:)')).toBe('Local Disk');
+    expect(stripDriveLetterSuffix('Network Drive (Z:)')).toBe('Network Drive');
+  });
+
+  it('keeps a name that has no drive letter suffix', () => {
+    expect(stripDriveLetterSuffix('Backup')).toBe('Backup');
+  });
+
+  it('only removes the suffix at the end of the name', () => {
+    // 反例：名字中间出现的括号不是盘符，不该被削掉
+    expect(stripDriveLetterSuffix('磁盘 (备份) (D:)')).toBe('磁盘 (备份)');
+  });
+
+  it('keeps a name that is only a drive letter', () => {
+    // 反例：削完会变成空串，界面不能显示空白
+    expect(stripDriveLetterSuffix('(C:)')).toBe('(C:)');
+  });
+
+  it('returns an empty string for missing input instead of throwing', () => {
+    expect(stripDriveLetterSuffix('')).toBe('');
+    expect(stripDriveLetterSuffix(null)).toBe('');
+    expect(stripDriveLetterSuffix(undefined)).toBe('');
   });
 });

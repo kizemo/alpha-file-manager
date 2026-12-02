@@ -83,6 +83,25 @@ export type DirEntry = {
    * 「位置」页分区标记。只有 `sfm://locations` 里的条目会带，详见 `LocationGroup`。
    */
   location_group?: LocationGroup | null;
+  /**
+   * 语义图标名（lucide 组件名，如 `HomeIcon` / `ImageIcon`）。
+   *
+   * FORK-MODIFICATION 2026-12-04（用户需求）：「位置」页「个人文件」分区的条目
+   * 要和侧栏 / 主页显示同一套语义图标（图片是 ImageIcon、视频是 VideoIcon…），
+   * 而位置页的图标判定本来只看路径与扩展名 —— 个人文件夹是真实磁盘路径，
+   * 按路径判只会给出一个通用文件夹图标。图标名由前端塞进条目，
+   * 渲染层 `file-browser-entry-icon.vue` 优先用它。
+   *
+   * 只有个人文件分区的条目会带这个字段。
+   */
+  icon_name?: string | null;
+  /**
+   * 个人资料目录 ID（`home` / `desktop` / … 或 `custom:xxx`）。
+   *
+   * FORK-MODIFICATION 2026-12-04（用户需求）：「位置」页个人文件条目要能右键
+   * 「自定义」→ 定位到主页 / 侧栏用的那一份个人资料配置。这个 ID 就是两边的连接键。
+   */
+  personal_directory_id?: string | null;
 };
 
 export type DirEntryLinkMetadata = {

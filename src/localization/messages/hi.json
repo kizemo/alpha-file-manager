@@ -805,6 +805,7 @@
         "openSettings": "Remote settings",
         "connect": "Connect",
         "netdisk": "क्लाउड स्टोरेज",
+        "network": "नेटवर्क ड्राइव",
         "netdiskDescription": "ऐप में एम्बेडेड विंडो में बाइडू नेटडिस्क, क्वार्क ड्राइव या अलीक्लाउन ड्राइव में साइन इन करें। क्रेडेंशियल Windows DPAPI से एन्क्रिप्ट होते हैं और कभी इस मशीन से बाहर नहीं जाते।",
         "remoteSection": "रिमोट कनेक्शन",
         "remoteDescription": "यहाँ FTP, FTPS और SFTP कनेक्शन सहेजें। क्रेडेंशियल Windows DPAPI से एन्क्रिप्ट होते हैं और कभी इस मशीन से बाहर नहीं जाते।",
@@ -817,6 +818,8 @@
         "editConnection": "Edit this connection",
         "homeEmpty": "अभी तक कोई क्लाउड स्टोरेज या रिमोट कनेक्शन कॉन्फ़िगर नहीं किया गया है।"
       },
+      "networkDescription": "मैप किए गए नेटवर्क ड्राइव प्रबंधित करें",
+      "emptyNetwork": "अभी तक कोई नेटवर्क ड्राइव मैप नहीं किया गया है",
       "trustedHosts": {
         "title": "Trusted hosts",
         "description": "Host keys you have confirmed. Remote directories only open after you trust the server here.",
@@ -1227,6 +1230,11 @@
   "video": "वीडियो",
   "drive": "गाड़ी चलाना",
   "drives": "ड्राइव",
+  "drivesEmpty": "कोई ड्राइव उपलब्ध नहीं",
+  "personalProfile": "व्यक्तिगत प्रोफ़ाइल",
+  "personalProfileEmpty": "कोई व्यक्तिगत फ़ोल्डर नहीं",
+  "personalProfileSetTarget": "लक्ष्य निर्धारित करें",
+  "personalProfileCustomize": "व्यक्तिगत फ़ोल्डर अनुकूलित करें",
   "locations": "स्थानों",
   "reset": "रीसेट करें",
   "resetAll": "सभी को पुनः तैयार करना",
@@ -2108,6 +2116,7 @@
     "statsUnreadable": "पढ़ा नहीं जा सका"
   },
   "mapNetworkDrive": "Map network drive",
+  "networkDrives": "नेटवर्क ड्राइव",
   "mapNetworkDriveDescription": "Map a network share to a drive letter. Once it is mounted it shows up in the drive list on the left.",
   "networkDriveLetter": "Drive letter",
   "networkDriveLetterPlaceholder": "Auto",

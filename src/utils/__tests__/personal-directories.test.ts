@@ -171,6 +171,46 @@ describe('buildPersonalLocationEntries', () => {
     }
   });
 
+  it('carries the semantic icon and the directory id on every entry', () => {
+    const entries = buildPersonalLocationEntries({
+      pictures: { icon: 'CameraIcon' },
+    }, rawDefaults, h.t);
+    expect(entries.map(entry => entry.icon_name)).toEqual([
+      'HomeIcon',
+      'MonitorIcon',
+      'DownloadIcon',
+      'FileTextIcon',
+      'CameraIcon',
+      'VideoIcon',
+      'MusicIcon',
+    ]);
+    expect(entries.map(entry => entry.personal_directory_id)).toEqual([
+      'home',
+      'desktop',
+      'downloads',
+      'documents',
+      'pictures',
+      'videos',
+      'music',
+    ]);
+  });
+
+  it('gives custom folders their own id and a folder icon by default', () => {
+    const entries = buildPersonalLocationEntries({
+      'custom:projects': {
+        path: 'E:\\Projects',
+        icon: 'CodeIcon',
+      },
+      'custom:plain': {
+        path: 'E:\\Plain',
+      },
+    }, rawDefaults, h.t);
+    expect(entries[7]?.icon_name).toBe('CodeIcon');
+    expect(entries[7]?.personal_directory_id).toBe('custom:projects');
+    expect(entries[8]?.icon_name).toBe('FolderIcon');
+    expect(entries[8]?.personal_directory_id).toBe('custom:plain');
+  });
+
   it('honors deleted flags, trimmed title/path overrides and missing defaults', () => {
     const customizations: UserDirectoriesCustomizations = {
       home: { deleted: true },
@@ -249,8 +289,11 @@ describe('buildPersonalLocationEntries', () => {
 });
 
 describe('createPersonalDirEntry', () => {
-  it('creates a personal-group directory entry without an icon field', () => {
-    const entry = createPersonalDirEntry('C:/Users/Test/Desktop', 'Desktop');
+  it('creates a personal-group directory entry carrying the semantic icon and directory id', () => {
+    const entry = createPersonalDirEntry('C:/Users/Test/Desktop', 'Desktop', {
+      iconName: 'MonitorIcon',
+      directoryId: 'desktop',
+    });
     expect(entry.location_group).toBe('personal');
     expect(entry.is_dir).toBe(true);
     expect(entry.is_file).toBe(false);
@@ -261,7 +304,15 @@ describe('createPersonalDirEntry', () => {
     expect(typeof entry.modified_time).toBe('number');
     expect(typeof entry.accessed_time).toBe('number');
     expect(typeof entry.created_time).toBe('number');
+    expect(entry.icon_name).toBe('MonitorIcon');
+    expect(entry.personal_directory_id).toBe('desktop');
     expect('icon' in entry).toBe(false);
+  });
+
+  it('leaves the icon and directory id empty when the caller passes nothing', () => {
+    const entry = createPersonalDirEntry('C:/Users/Test/Desktop', 'Desktop');
+    expect(entry.icon_name).toBeNull();
+    expect(entry.personal_directory_id).toBeNull();
   });
 });
 

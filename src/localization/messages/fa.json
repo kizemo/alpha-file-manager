@@ -761,6 +761,7 @@
         "openSettings": "Remote settings",
         "connect": "Connect",
         "netdisk": "دیسک‌های ابری",
+        "network": "درایوهای شبکه",
         "netdiskDescription": "در پنجرهٔ جاسازی‌شده وارد Baidu Netdisk، Quark Drive یا Aliyun Drive شوید. اطلاعات ورود با Windows DPAPI رمزگذاری می‌شود و هرگز از این رایانه خارج نمی‌شود.",
         "remoteSection": "اتصال‌های راه دور",
         "remoteDescription": "اتصال‌های FTP، FTPS و SFTP را اینجا ذخیره کنید. اطلاعات ورود با Windows DPAPI رمزگذاری می‌شود و هرگز از این رایانه خارج نمی‌شود.",
@@ -773,6 +774,8 @@
         "editConnection": "Edit this connection",
         "homeEmpty": "هنوز هیچ دیسک ابری یا اتصال راه دوری پیکربندی نشده است."
       },
+      "networkDescription": "مدیریت درایوهای شبکه نگاشت‌شده",
+      "emptyNetwork": "هنوز هیچ درایو شبکه‌ای نگاشت نشده است",
       "trustedHosts": {
         "title": "Trusted hosts",
         "description": "Host keys you have confirmed. Remote directories only open after you trust the server here.",
@@ -1183,6 +1186,11 @@
   "video": "ویدئو",
   "drive": "راندن",
   "drives": "درایوها",
+  "drivesEmpty": "درایوی در دسترس نیست",
+  "personalProfile": "نمایه شخصی",
+  "personalProfileEmpty": "پوشه شخصی وجود ندارد",
+  "personalProfileSetTarget": "تعیین مقصد",
+  "personalProfileCustomize": "شخصی‌سازی پوشه شخصی",
   "locations": "موقعیت ها",
   "reset": "بازنشانی",
   "resetAll": "بازنشانی همه",
@@ -2108,6 +2116,7 @@
     "statsUnreadable": "خوانده نشدنی"
   },
   "mapNetworkDrive": "Map network drive",
+  "networkDrives": "درایو شبکه",
   "mapNetworkDriveDescription": "Map a network share to a drive letter. Once it is mounted it shows up in the drive list on the left.",
   "networkDriveLetter": "Drive letter",
   "networkDriveLetterPlaceholder": "Auto",

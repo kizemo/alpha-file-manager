@@ -18,10 +18,14 @@ describe('Home page content', () => {
   it('loads user directories and drives after the home route is shown', async () => {
     await focusWindowThatContainsMainSidebar();
 
-    const homeButton = $('button.nav-sidebar-item[value="home"]');
-    await homeButton.waitForClickable({ timeout: 30000 });
-    await homeButton.click();
-    await waitForPathname('/');
+    // FORK-MODIFICATION 2026-12-03: the home page left the sidebar.
+    // The `routes` array is also the sidebar data source, so the home entry had
+    // to be removed from it; the page itself stays reachable at /home through
+    // bookmarks, deep links and shortcuts. Clicking a sidebar button that no
+    // longer exists can only fail, so navigate by URL instead - the same way
+    // nav-sidebar.e2e.js reaches /extensions.
+    await browser.url('/home');
+    await waitForPathname('/home');
 
     await waitUntilHomeSectionNotLoading('.user-directories-section__loading');
     await waitUntilHomeSectionNotLoading('.drives-section__loading');

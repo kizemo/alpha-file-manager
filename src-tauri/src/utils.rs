@@ -218,6 +218,57 @@ pub fn source_and_destination_same_directory(source: &Path, destination: &Path) 
         .unwrap_or(false)
 }
 
+/// 路径上**有没有条目**（文件、目录或符号链接）。
+///
+/// 用 `symlink_metadata`：**悬空的**符号链接也算「存在」—— 链接本身还在，
+/// 只是它的目标没了。`Path::exists` 会跟随链接，悬空链接会被误判成「不存在」。
+///
+/// FORK-MODIFICATION 2026-12-01（批次 95，上游 #656）：移植上游
+/// `440a8b42` 的 `path_entry_exists`。
+pub fn path_entry_exists(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
+}
+
+/// 删一个**符号链接本身**（绝不碰目标）。
+///
+/// Windows 上「指向目录的符号链接」不能用 `remove_file` —— std 规定
+/// `remove_file` 只能删文件型条目，对目录型链接会直接失败，必须走 `remove_dir`。
+///
+/// FORK-MODIFICATION 2026-12-01（批次 95，上游 #656）：移植上游
+/// `440a8b42` 的 `remove_symlink`。
+fn remove_symlink(path: &Path, metadata: &Metadata) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileTypeExt;
+
+        if metadata.file_type().is_symlink_dir() {
+            return std::fs::remove_dir(path);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = metadata;
+    }
+
+    std::fs::remove_file(path)
+}
+
+/// 删一个路径：目录删整棵，普通文件删文件，**符号链接只删链接本身**。
+///
+/// FORK-MODIFICATION 2026-12-01（批次 95，上游 #656）：移植上游
+/// `440a8b42` 的 `remove_dir_or_file`。
+pub fn remove_dir_or_file(path: &Path) -> Result<(), String> {
+    let metadata = std::fs::symlink_metadata(path).map_err(|error| error.to_string())?;
+    let result = if metadata.file_type().is_symlink() {
+        remove_symlink(path, &metadata)
+    } else if metadata.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    };
+    result.map_err(|error| error.to_string())
+}
+
 pub fn unique_path_with_index(
     path: &Path,
     start_index: u32,
@@ -225,7 +276,7 @@ pub fn unique_path_with_index(
     default_extension: Option<&str>,
     max_index_exclusive: Option<u32>,
 ) -> std::path::PathBuf {
-    if !path.exists() {
+    if !path_entry_exists(path) {
         return path.to_path_buf();
     }
 
@@ -243,7 +294,7 @@ pub fn unique_path_with_index(
     if let Some(max_index) = max_index_exclusive {
         for index in start_index..max_index {
             let candidate = parent.join(format!("{} ({}){}", stem, index, extension));
-            if !candidate.exists() {
+            if !path_entry_exists(&candidate) {
                 return candidate;
             }
         }
@@ -253,7 +304,7 @@ pub fn unique_path_with_index(
     let mut index = start_index;
     loop {
         let candidate = parent.join(format!("{} ({}){}", stem, index, extension));
-        if !candidate.exists() {
+        if !path_entry_exists(&candidate) {
             return candidate;
         }
         index += 1;
@@ -732,5 +783,80 @@ mod atomic_write_tests {
                 .count(),
             1
         );
+    }
+}
+
+// FORK-MODIFICATION 2026-12-01（批次 95，上游 #656）：链接感知的存在性与删除。
+//
+// 要锁住的是「悬空符号链接」：链接本身还在，只是目标没了。
+// `Path::exists` 会跟随链接 ⇒ 悬空链接被当成「不存在」⇒
+// 「这个位置已经有人了」的判断会漏掉它，自动改名会直接把它覆盖掉。
+#[cfg(test)]
+mod path_entry_tests {
+    use super::{path_entry_exists, remove_dir_or_file};
+    use std::path::Path;
+
+    /// 造一个指向不存在目标的符号链接；本机不允许建链接时返回 `None`。
+    fn try_dangling_symlink(link: &Path) -> Option<()> {
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(link.join("gone"), link).ok()?;
+            Some(())
+        }
+        #[cfg(windows)]
+        {
+            std::os::windows::fs::symlink_file(link.join("gone"), link).ok()?;
+            Some(())
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = link;
+            None
+        }
+    }
+
+    #[test]
+    fn a_dangling_symlink_still_counts_as_an_existing_entry() {
+        let temp = tempfile::tempdir().expect("temporary directory");
+        let link = temp.path().join("dangling");
+        let Some(()) = try_dangling_symlink(&link) else {
+            eprintln!("本机不允许创建符号链接，跳过该断言");
+            return;
+        };
+
+        assert!(
+            path_entry_exists(&link),
+            "悬空符号链接的链接本身还在，必须算存在"
+        );
+        assert!(
+            !link.exists(),
+            "Path::exists 会跟随链接 ⇒ 悬空链接被当成不存在（这正是要绕开的坑）"
+        );
+    }
+
+    #[test]
+    fn removing_a_dangling_symlink_only_removes_the_link() {
+        let temp = tempfile::tempdir().expect("temporary directory");
+        let link = temp.path().join("dangling");
+        let Some(()) = try_dangling_symlink(&link) else {
+            eprintln!("本机不允许创建符号链接，跳过该断言");
+            return;
+        };
+
+        remove_dir_or_file(&link).expect("remove dangling symlink");
+
+        assert!(!path_entry_exists(&link));
+    }
+
+    #[test]
+    fn removing_a_directory_removes_the_whole_tree() {
+        let temp = tempfile::tempdir().expect("temporary directory");
+        let directory = temp.path().join("tree");
+        std::fs::create_dir_all(directory.join("child")).expect("directory tree");
+        std::fs::write(directory.join("child").join("file.txt"), b"data").expect("file");
+
+        remove_dir_or_file(&directory).expect("remove directory tree");
+
+        assert!(!path_entry_exists(&directory));
     }
 }

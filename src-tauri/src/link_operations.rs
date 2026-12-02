@@ -330,8 +330,11 @@ fn create_elevated_symlink(
     }
 }
 
+// FORK-MODIFICATION 2026-12-01（批次 95，上游 #656）：改成 `pub(crate)`，
+// 让 `file_operations.rs` 的 `copy_symlink` 在建目录型符号链接失败时
+// 回退到目录联接（junction）—— 见上游 `440a8b42`。
 #[cfg(windows)]
-fn create_junction(
+pub(crate) fn create_junction(
     source_path: &Path,
     link_path: &Path,
     source_is_directory: bool,
@@ -374,7 +377,7 @@ fn create_junction(
 }
 
 #[cfg(not(windows))]
-fn create_junction(
+pub(crate) fn create_junction(
     source_path: &Path,
     link_path: &Path,
     source_is_directory: bool,

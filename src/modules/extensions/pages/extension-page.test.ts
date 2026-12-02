@@ -3,9 +3,10 @@
 // Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 
 import {
-  beforeEach, describe, expect, it, vi,
+  afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
-import { flushPromises, mount } from '@vue/test-utils';
+import { nextTick, reactive } from 'vue';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import ExtensionPage from '@/modules/extensions/pages/extension-page.vue';
 import { EXTENSION_PAGE_CSP } from '@/modules/extensions/runtime/extension-frame-policy';
 
@@ -19,18 +20,30 @@ type SidebarPageRegistration = {
 
 const {
   invokeAsExtensionMock,
-  sidebarPagesMock,
+  routerReplaceMock,
 } = vi.hoisted(() => ({
   invokeAsExtensionMock: vi.fn(),
-  sidebarPagesMock: [] as SidebarPageRegistration[],
+  routerReplaceMock: vi.fn(),
 }));
 
+// FORK-MODIFICATION 2026-12-01（批次 95，上游 #655）：
+// 扩展页要判断「扩展加载完了没有」，所以 store mock 必须是**响应式**的 ——
+// 组件里的 watcher 靠 `isInitialized` 变化来重新判定。
+const extensionsStoreMock = reactive({
+  isInitialized: false,
+  sidebarPages: [] as SidebarPageRegistration[],
+});
+
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: { fullPageId: 'test.page' } }),
+  useRoute: () => ({
+    name: 'extension-page',
+    params: { fullPageId: 'test.page' },
+  }),
+  useRouter: () => ({ replace: routerReplaceMock }),
 }));
 
 vi.mock('@/stores/runtime/extensions', () => ({
-  useExtensionsStore: () => ({ sidebarPages: sidebarPagesMock }),
+  useExtensionsStore: () => extensionsStoreMock,
 }));
 
 vi.mock('@/modules/extensions/runtime/extension-invoke', () => ({
@@ -73,13 +86,13 @@ function hasSandboxRestriction(iframe: Element): boolean {
 }
 
 function registerPage(url: string) {
-  sidebarPagesMock.splice(0, sidebarPagesMock.length, {
+  extensionsStoreMock.sidebarPages = [{
     extensionId: 'test.extension',
     page: {
       id: 'test.page',
       url,
     },
-  });
+  }];
 }
 
 async function mountPage() {
@@ -89,9 +102,13 @@ async function mountPage() {
 }
 
 describe('extension page', () => {
+  enableAutoUnmount(afterEach);
+
   beforeEach(() => {
     invokeAsExtensionMock.mockReset();
-    sidebarPagesMock.splice(0, sidebarPagesMock.length);
+    routerReplaceMock.mockReset().mockResolvedValue(undefined);
+    extensionsStoreMock.isInitialized = false;
+    extensionsStoreMock.sidebarPages = [];
   });
 
   it('reports an unsandboxed iframe so the sandbox assertions are able to go red', () => {
@@ -171,5 +188,26 @@ describe('extension page', () => {
 
     expect(wrapper.find('iframe').exists()).toBe(false);
     expect(invokeAsExtensionMock).not.toHaveBeenCalled();
+  });
+
+  it('waits for extensions to load before deciding the page is missing', async () => {
+    await mountPage();
+
+    expect(routerReplaceMock).not.toHaveBeenCalled();
+
+    registerPage('https://example.com/tool');
+    extensionsStoreMock.isInitialized = true;
+    await nextTick();
+
+    expect(routerReplaceMock).not.toHaveBeenCalled();
+  });
+
+  it('opens the home page when a restored extension page no longer exists', async () => {
+    await mountPage();
+
+    extensionsStoreMock.isInitialized = true;
+    await nextTick();
+
+    expect(routerReplaceMock).toHaveBeenCalledWith({ name: 'home' });
   });
 });

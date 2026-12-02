@@ -592,15 +592,6 @@ pub fn cancel_delete_job(job_id: String) -> DeleteCancelOutcome {
 //
 // macOS 的回收站没有「放回原处」的等价能力 ⇒ 那里直接报不支持。
 
-/// 路径是否存在（文件、目录或软链接）。
-///
-/// 用 `symlink_metadata`：悬空的软链接也算「存在」—— 恢复会撞上它，
-/// 所以这里必须当它存在。
-#[cfg(not(target_os = "macos"))]
-fn path_entry_exists(path: &Path) -> bool {
-    path.symlink_metadata().is_ok()
-}
-
 /// 回收站条目的新旧次序（越大越新）。
 #[cfg(not(target_os = "macos"))]
 fn trashed_item_order(item: &trash::TrashItem) -> i64 {
@@ -677,7 +668,12 @@ fn select_trashed_items(
 #[cfg(not(target_os = "macos"))]
 fn restore_trashed_items_blocking(paths: Vec<String>) -> Result<(), String> {
     // 原处已经有东西就不恢复 —— 覆盖用户文件比恢复失败更糟。
-    if let Some(existing_path) = paths.iter().find(|path| path_entry_exists(Path::new(path))) {
+    // FORK-MODIFICATION 2026-12-01（批次 95，上游 #656）：「条目存在」统一走
+    // `utils::path_entry_exists`（悬空的软链接也算存在）—— 原来这里有一份私有副本。
+    if let Some(existing_path) = paths
+        .iter()
+        .find(|path| crate::utils::path_entry_exists(Path::new(path)))
+    {
         return Err(format!("Path already exists: {}", existing_path));
     }
 

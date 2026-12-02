@@ -3,6 +3,10 @@ License: GNU GPLv3 or later. See the license file in the project root for more i
 Copyright © 2021 - present Aleksey Hoffman. All rights reserved.
 -->
 
+<!-- FORK-MODIFICATION 2026-12-03：扩展功能并入设置页「拓展功能」分类。
+     这里是原独立页面（`src/modules/extensions/pages/extensions.vue`）的主体，
+     提成组件后由设置分类引用，市场 / 已安装 / 依赖三块逻辑只有这一份。 -->
+
 <script setup lang="ts">
 import {
   ref,
@@ -18,7 +22,6 @@ import { useRoute } from 'vue-router';
 import { invoke } from '@tauri-apps/api/core';
 import { StoreIcon, CircleCheckIcon, PackageIcon } from '@lucide/vue';
 import { toast, ToastStatic } from '@/components/ui/toaster';
-import { PageDefaultLayout } from '@/layouts';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useRestoredActiveTab } from '@/composables/use-restored-active-tab';
@@ -406,66 +409,62 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <ExtensionBinarySetupModal />
-  <Teleport to="body">
-    <div
-      v-if="showExtensionsTopLoader"
-      class="extensions-page__top-loader animate-fade-in"
-      aria-hidden="true"
-    >
-      <div class="extensions-page__top-loader-bar" />
-    </div>
-  </Teleport>
-  <ExtensionsToolbarActions
-    :is-install-from-folder-disabled="isAnyInstallInProgress"
-    @install-local="handleInstallLocal"
-  />
-  <PageDefaultLayout
-    class="extensions-page"
-    :title="t('pages.extensions')"
-    :subtitle="t('extensions.subtitle')"
-  >
-    <template #prepend>
-      <Collapsible
-        :open="hasGitHubConnectivityIssue"
-        class="extensions-page__network-alert-collapsible"
+  <div class="extensions-manager">
+    <ExtensionBinarySetupModal />
+    <Teleport to="body">
+      <div
+        v-if="showExtensionsTopLoader"
+        class="extensions-manager__top-loader animate-fade-in"
+        aria-hidden="true"
       >
-        <CollapsibleContent class="extensions-page__network-alert-content">
-          <div class="extensions-page__network-alert-inner">
-            <Alert
-              tone="warning"
-              class="extensions-page__network-alert"
-              :title="t('extensions.githubConnectivityIssue')"
-              :description="t('extensions.githubConnectivityIssueDescription')"
-            />
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
-    </template>
+        <div class="extensions-manager__top-loader-bar" />
+      </div>
+    </Teleport>
+    <ExtensionsToolbarActions
+      :is-install-from-folder-disabled="isAnyInstallInProgress"
+      @install-local="handleInstallLocal"
+    />
+
+    <Collapsible
+      :open="hasGitHubConnectivityIssue"
+      class="extensions-manager__network-alert-collapsible"
+    >
+      <CollapsibleContent class="extensions-manager__network-alert-content">
+        <div class="extensions-manager__network-alert-inner">
+          <Alert
+            tone="warning"
+            class="extensions-manager__network-alert"
+            :title="t('extensions.githubConnectivityIssue')"
+            :description="t('extensions.githubConnectivityIssueDescription')"
+          />
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+
     <Tabs
       v-model="activeTab"
-      class="extensions-page__tabs"
+      class="extensions-manager__tabs"
     >
-      <div class="extensions-page__header">
-        <TabsList class="extensions-page__tabs-list">
+      <div class="extensions-manager__header">
+        <TabsList class="extensions-manager__tabs-list">
           <TabsTrigger
             value="marketplace"
-            class="extensions-page__tab-trigger"
+            class="extensions-manager__tab-trigger"
           >
-            <span class="extensions-page__tab-icon-wrap">
+            <span class="extensions-manager__tab-icon-wrap">
               <StoreIcon :size="16" />
             </span>
             {{ t('extensions.tabs.marketplace') }}
           </TabsTrigger>
           <TabsTrigger
             value="installed"
-            class="extensions-page__tab-trigger"
+            class="extensions-manager__tab-trigger"
           >
-            <span class="extensions-page__tab-icon-wrap">
+            <span class="extensions-manager__tab-icon-wrap">
               <CircleCheckIcon :size="16" />
               <span
                 v-if="installedExtensionsWithManifest.length > 0"
-                class="extensions-page__tab-badge extensions-page__tab-badge--icon"
+                class="extensions-manager__tab-badge extensions-manager__tab-badge--icon"
               >
                 {{ installedExtensionsWithManifest.length }}
               </span>
@@ -473,20 +472,20 @@ onUnmounted(() => {
             {{ t('extensions.tabs.installed') }}
             <span
               v-if="installedExtensionsWithManifest.length > 0"
-              class="extensions-page__tab-badge extensions-page__tab-badge--inline"
+              class="extensions-manager__tab-badge extensions-manager__tab-badge--inline"
             >
               {{ installedExtensionsWithManifest.length }}
             </span>
           </TabsTrigger>
           <TabsTrigger
             value="dependencies"
-            class="extensions-page__tab-trigger"
+            class="extensions-manager__tab-trigger"
           >
-            <span class="extensions-page__tab-icon-wrap">
+            <span class="extensions-manager__tab-icon-wrap">
               <PackageIcon :size="16" />
               <span
                 v-if="sharedBinariesCount > 0"
-                class="extensions-page__tab-badge extensions-page__tab-badge--icon"
+                class="extensions-manager__tab-badge extensions-manager__tab-badge--icon"
               >
                 {{ sharedBinariesCount }}
               </span>
@@ -494,7 +493,7 @@ onUnmounted(() => {
             {{ t('extensions.tabs.dependencies') }}
             <span
               v-if="sharedBinariesCount > 0"
-              class="extensions-page__tab-badge extensions-page__tab-badge--inline"
+              class="extensions-manager__tab-badge extensions-manager__tab-badge--inline"
             >
               {{ sharedBinariesCount }}
             </span>
@@ -511,7 +510,7 @@ onUnmounted(() => {
 
       <TabsContent
         value="marketplace"
-        class="extensions-page__content"
+        class="extensions-manager__content"
       >
         <ExtensionsMarketplace
           :extensions="filteredExtensions"
@@ -534,7 +533,7 @@ onUnmounted(() => {
 
       <TabsContent
         value="installed"
-        class="extensions-page__content"
+        class="extensions-manager__content"
       >
         <ExtensionsInstalled
           :extensions="installedExtensionsWithManifest"
@@ -558,7 +557,7 @@ onUnmounted(() => {
 
       <TabsContent
         value="dependencies"
-        class="extensions-page__content"
+        class="extensions-manager__content"
       >
         <DependenciesTab
           :is-removing="removingDependencies"
@@ -610,11 +609,19 @@ onUnmounted(() => {
         </div>
       </div>
     </Teleport>
-  </PageDefaultLayout>
+  </div>
 </template>
 
 <style>
-.extensions-page__top-loader {
+.extensions-manager {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.extensions-manager__top-loader {
   position: fixed;
   z-index: 100;
   top: 0;
@@ -626,10 +633,10 @@ onUnmounted(() => {
   pointer-events: none;
 }
 
-.extensions-page__top-loader-bar {
+.extensions-manager__top-loader-bar {
   width: 38%;
   height: 100%;
-  animation: extensions-page-top-loader 1.15s ease-in-out infinite;
+  animation: extensions-manager-top-loader 1.15s ease-in-out infinite;
   background: linear-gradient(
     90deg,
     hsl(var(--primary) / 0%),
@@ -638,7 +645,7 @@ onUnmounted(() => {
   );
 }
 
-@keyframes extensions-page-top-loader {
+@keyframes extensions-manager-top-loader {
   0% {
     transform: translateX(-120%);
   }
@@ -648,12 +655,23 @@ onUnmounted(() => {
   }
 }
 
-.extensions-page {
-  min-width: 0;
-  max-width: 100%;
+.extensions-manager__network-alert-collapsible {
+  width: 100%;
 }
 
-.extensions-page__tabs {
+.extensions-manager__network-alert-content {
+  overflow: hidden;
+}
+
+.extensions-manager__network-alert-inner {
+  padding-bottom: 16px;
+}
+
+.extensions-manager__network-alert {
+  width: 100%;
+}
+
+.extensions-manager__tabs {
   display: flex;
   min-width: 0;
   max-width: 100%;
@@ -661,23 +679,7 @@ onUnmounted(() => {
   gap: 20px;
 }
 
-.extensions-page__network-alert-collapsible {
-  width: 100%;
-}
-
-.extensions-page__network-alert-content {
-  overflow: hidden;
-}
-
-.extensions-page__network-alert-inner {
-  padding-bottom: 16px;
-}
-
-.extensions-page__network-alert {
-  width: 100%;
-}
-
-.extensions-page__header {
+.extensions-manager__header {
   display: flex;
   min-width: 0;
   max-width: 100%;
@@ -687,7 +689,7 @@ onUnmounted(() => {
   gap: 16px;
 }
 
-.extensions-page__tabs-list {
+.extensions-manager__tabs-list {
   display: flex;
   padding: 4px;
   border-radius: var(--radius);
@@ -695,12 +697,12 @@ onUnmounted(() => {
   gap: 4px;
 }
 
-.extensions-page__tab-icon-wrap {
+.extensions-manager__tab-icon-wrap {
   display: inline-flex;
   align-items: center;
 }
 
-.extensions-page__tab-badge {
+.extensions-manager__tab-badge {
   display: flex;
   min-width: 20px;
   height: 20px;
@@ -714,15 +716,15 @@ onUnmounted(() => {
   font-weight: 600;
 }
 
-.extensions-page__tab-badge--inline {
+.extensions-manager__tab-badge--inline {
   margin-left: 4px;
 }
 
-.extensions-page__tab-badge--icon {
+.extensions-manager__tab-badge--icon {
   display: none;
 }
 
-.extensions-page__content {
+.extensions-manager__content {
   min-width: 0;
   max-width: 100%;
   animation: fade-in 0.2s ease-out;
@@ -798,19 +800,19 @@ onUnmounted(() => {
 }
 
 @media (width <= 768px) {
-  .extensions-page__header {
+  .extensions-manager__header {
     flex-direction: column;
     align-items: stretch;
   }
 
-  .extensions-page__tabs-list {
+  .extensions-manager__tabs-list {
     width: 100%;
     max-width: 100%;
     height: auto;
     min-height: auto;
   }
 
-  .extensions-page__tabs-list .extensions-page__tab-trigger {
+  .extensions-manager__tabs-list .extensions-manager__tab-trigger {
     min-width: 0;
     height: 48px;
     flex: 1 1 0;
@@ -821,15 +823,15 @@ onUnmounted(() => {
     white-space: normal;
   }
 
-  .extensions-page__tabs-list .extensions-page__tab-icon-wrap {
+  .extensions-manager__tabs-list .extensions-manager__tab-icon-wrap {
     position: relative;
   }
 
-  .extensions-page__tabs-list .extensions-page__tab-badge--inline {
+  .extensions-manager__tabs-list .extensions-manager__tab-badge--inline {
     display: none;
   }
 
-  .extensions-page__tabs-list .extensions-page__tab-badge--icon {
+  .extensions-manager__tabs-list .extensions-manager__tab-badge--icon {
     position: absolute;
     top: -2px;
     right: -24px;

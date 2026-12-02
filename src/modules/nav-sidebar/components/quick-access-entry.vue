@@ -21,6 +21,10 @@ const props = defineProps<{
   editable?: boolean;
   /** FORK-MODIFICATION: 批次 58 —— 小铅笔按钮的无障碍标题。 */
   editLabel?: string;
+  /** FORK-MODIFICATION: 批次 97 —— 行标识：面板内键盘导航靠它认行。 */
+  rowKey: string;
+  /** FORK-MODIFICATION: 批次 97 —— 这一行是不是当前键盘选中行。 */
+  isActive?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -48,6 +52,10 @@ const itemName = computed(() => {
       class="quick-access-panel__item"
       role="button"
       tabindex="0"
+      data-nav-panel-row="quick-access"
+      :data-nav-row-key="props.rowKey"
+      :aria-selected="props.isActive ? 'true' : 'false'"
+      :data-nav-row-active="props.isActive ? 'true' : undefined"
       @click="emit('open')"
       @keydown.enter.prevent="emit('open')"
       @keydown.space.prevent="emit('open')"
@@ -94,6 +102,11 @@ const itemName = computed(() => {
 
 .quick-access-panel__item:hover {
   background-color: hsl(var(--foreground) / 5%);
+}
+
+/* FORK-MODIFICATION: 批次 97 —— 面板内键盘导航的选中行。 */
+.quick-access-panel__item[data-nav-row-active="true"] {
+  background-color: hsl(var(--foreground) / 8%);
 }
 
 .quick-access-panel__item-name {
