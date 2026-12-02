@@ -1,6 +1,18 @@
 # Dnevnik sprememb
 
 
+## [4.0.3] - December 2026
+
+**Summary:** The in-app update button now does something when it is pressed. The update channel's own web page was not on the list of addresses the app is allowed to open, and the refusal was swallowed, so "view release" and "see all releases" looked like dead buttons. Failures in the download path are reported instead of vanishing, and the app log now records what the updater is doing.
+
+### What changed
+
+**Fixed** **The update buttons now respond** - The update channel lives on the app's own web site, but that address was missing from the list of links the app is allowed to open, so every button that led there was refused. The refusal was not reported anywhere, which is why pressing the button looked like nothing had happened. The address is now allowed, and a refusal that still happens is shown to the user instead of passing unnoticed.
+
+**Fixed** **A failed update download is now reported** - The step that starts listening for download progress sat outside the error handling, so a failure there ended the attempt without a word. Every step of the download is now covered, the progress listener and the placeholder progress bar are always cleaned up, and the reason is shown on screen.
+
+**Changed** **The app log now records the download** - The command that fetches the installer wrote nothing to the log, so a failed download left no trace at all. It now logs the request, the outcome and the reason for a refusal, which is what makes an update problem diagnosable after the fact.
+
 ## [3.22.0] - November 2026
 
 **Povzetek:** Globalno iskanje zdaj poišče natanko po tistih omrežnih diskih, ki ste jih označili. Vsak vnos v omrežnem indeksu zdaj vsebuje, z katerega diska izvira, rezultati pa se filtrirajo glede na diske, označene v trenutku iskanja - zato odstranitev oznake na disku takoj velja, tudi če je bilo prenavljanje prekinjeno na polovici. Po tej posodobitvi se omrežni indeks enkrat prenovi, saj shranjena oblika zdaj vsebuje tudi podatek, kateremu disku pripada posamezen vnos.

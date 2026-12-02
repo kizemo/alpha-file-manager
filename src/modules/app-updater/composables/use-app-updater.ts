@@ -95,6 +95,22 @@ function formatDownloadSize(
   return undefined;
 }
 
+/**
+ * 打开外部链接，并把失败原因显式告诉用户。
+ *
+ * FORK-MODIFICATION 2026-12-02：Tauri 的 opener 权限是白名单制，
+ * 目标域名不在白名单里时 openUrl 会直接 reject。此前这些调用点既没有 await 也没有 catch，
+ * 失败被完全吞掉 —— 用户点「查看发行版」「查看全部版本」看到的就是「点了没反应」。
+ */
+async function safeOpenUrl(url: string): Promise<void> {
+  try {
+    await openUrl(url);
+  }
+  catch (error) {
+    toast.error(error instanceof Error ? error.message : String(error));
+  }
+}
+
 export function useAppUpdater() {
   const { t } = useI18n();
   const userSettingsStore = useUserSettingsStore();
@@ -192,6 +208,12 @@ export function useAppUpdater() {
     let pendingPlaceholderProgress = 0;
     let downloadedBytes: number | null = null;
     let totalBytes: number | null = null;
+    // FORK-MODIFICATION 2026-12-02：监听进度事件原本写在 try 之外，
+    // 任何一步失败都会让整个 Promise reject，而调用点用 `void` 吞掉了 rejection
+    // —— 用户点「下载」看不到任何反应。现在监听、占位进度条、下载全部收进 try，
+    // 清理放进 finally，保证任何失败都有提示。
+    let unlistenProgress: (() => void) | null = null;
+    let placeholderInterval: ReturnType<typeof setInterval> | null = null;
 
     function getDisplayProgress(): number {
       if (downloadedBytes !== null && totalBytes !== null && totalBytes > 0) {
@@ -221,36 +243,36 @@ export function useAppUpdater() {
       });
     }
 
-    const unlistenProgress = await listen<{
-      progressEventId: string;
-      downloaded: number;
-      total: number | null;
-    }>(
-      'binary-download-progress',
-      (event) => {
-        if (event.payload?.progressEventId === toastId && event.payload.downloaded !== undefined) {
-          downloadedBytes = event.payload.downloaded;
-          totalBytes = event.payload.total ?? null;
-          showProgressToast();
-        }
-      },
-    );
-
-    showProgressToast();
-    const placeholderInterval = setInterval(() => {
-      if (downloadedBytes !== null) {
-        return;
-      }
-
-      if (pendingPlaceholderProgress >= 10) {
-        return;
-      }
-
-      pendingPlaceholderProgress = Math.min(10, pendingPlaceholderProgress + 1);
-      showProgressToast();
-    }, 200);
-
     try {
+      unlistenProgress = await listen<{
+        progressEventId: string;
+        downloaded: number;
+        total: number | null;
+      }>(
+        'binary-download-progress',
+        (event) => {
+          if (event.payload?.progressEventId === toastId && event.payload.downloaded !== undefined) {
+            downloadedBytes = event.payload.downloaded;
+            totalBytes = event.payload.total ?? null;
+            showProgressToast();
+          }
+        },
+      );
+
+      showProgressToast();
+      placeholderInterval = setInterval(() => {
+        if (downloadedBytes !== null) {
+          return;
+        }
+
+        if (pendingPlaceholderProgress >= 10) {
+          return;
+        }
+
+        pendingPlaceholderProgress = Math.min(10, pendingPlaceholderProgress + 1);
+        showProgressToast();
+      }, 200);
+
       const downloadedPath = await invoke<string>('download_release_installer', {
         downloadUrl: info.installerDownloadUrl,
         fileName: info.installerFileName,
@@ -258,17 +280,21 @@ export function useAppUpdater() {
         expectedSha256: info.sha256 ?? null,
       });
 
-      unlistenProgress();
-      clearInterval(placeholderInterval);
-
       showUpdateToast(info, { downloadedPath });
     }
     catch (error) {
-      unlistenProgress();
-      clearInterval(placeholderInterval);
       const message = error instanceof Error ? error.message : String(error);
       toast.error(`${t('notifications.downloadInstallerFailed')}: ${message}`);
       showUpdateToast(info);
+    }
+    finally {
+      if (unlistenProgress) {
+        unlistenProgress();
+      }
+
+      if (placeholderInterval !== null) {
+        clearInterval(placeholderInterval);
+      }
     }
   }
 
@@ -311,7 +337,7 @@ export function useAppUpdater() {
             },
             secondaryActionText: t('notifications.viewRelease'),
             onSecondaryAction: () => {
-              openUrl(info.releaseUrl);
+              void safeOpenUrl(info.releaseUrl);
             },
             onDismiss: dismissThisToast,
           },
@@ -332,11 +358,13 @@ export function useAppUpdater() {
             description: `${t('currentVersion')}: v${info.currentVersion}`,
             actionText: t('download'),
             onAction: () => {
-              void runInstallerDownload(info, toastId);
+              void runInstallerDownload(info, toastId).catch((error) => {
+                toast.error(error instanceof Error ? error.message : String(error));
+              });
             },
             secondaryActionText: t('notifications.viewRelease'),
             onSecondaryAction: () => {
-              openUrl(info.releaseUrl);
+              void safeOpenUrl(info.releaseUrl);
             },
             onDismiss: dismissThisToast,
           },
@@ -354,7 +382,7 @@ export function useAppUpdater() {
           description: `${t('currentVersion')}: v${info.currentVersion}`,
           actionText: t('notifications.viewRelease'),
           onAction: () => {
-            openUrl(info.releaseUrl);
+            void safeOpenUrl(info.releaseUrl);
           },
           onDismiss: dismissThisToast,
         },

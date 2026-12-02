@@ -319,10 +319,44 @@ fn make_unique_path_in_dir(directory: &Path, file_name: &str) -> PathBuf {
     unique_path_with_index(&directory.join(file_name), 2, "download", None, Some(1000))
 }
 
+/// 更新下载允许跟随的最大重定向跳数。
+const MAX_RELEASE_REDIRECTS: usize = 10;
+
+/// 判断一次重定向要不要跟。
+///
+/// FORK-MODIFICATION 2026-12-01（批次 95，上游 #656）：
+/// 上游的白名单是「只放行 GitHub release 域」，但 **AFM 的主源是自建站**
+/// （`UPDATE_MANIFEST_URL` = `https://www.aiec.fun/alpha-file-manager/version.json`，
+/// 安装包直链也在 `www.aiec.fun`），照搬 GitHub-only 白名单会直接把在线更新弄坏。
+///
+/// 所以这里复用 AFM 自己的 `validate_download_url` —— 它已经覆盖了
+/// AFM 实际用到的**全部**更新通道：
+/// - 主源自建站：`aiec.fun` / `www.aiec.fun`；
+/// - 兜底源 GitHub：`github.com` / `*.github.com`（含 `api.github.com`）；
+/// - GitHub 资产 CDN：`*.githubusercontent.com`
+///   （资产直链会 302 到 `release-assets.githubusercontent.com`）。
+///
+/// 外加 `validate_download_url` 自带的私网 / localhost / metadata 拒绝，
+/// 所以重定向不会把下载引到内网去。
+fn should_follow_release_redirect(url: &str, previous_hops: usize) -> bool {
+    previous_hops < MAX_RELEASE_REDIRECTS && validate_download_url(url).is_ok()
+}
+
 fn build_http_client(timeout_secs: u64) -> Result<reqwest::Client, reqwest::Error> {
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
         .timeout(Duration::from_secs(timeout_secs))
+        // FORK-MODIFICATION 2026-12-01（批次 95，上游 #656）：
+        // reqwest 默认会跟随**任意主机**的重定向。下载安装包时这等于把
+        // 「清单里给的地址」换成攻击者指定的主机 —— 白名单只管住了入口 URL。
+        // 这里改成自定义策略：只跟白名单内的主机，且最多 10 跳。
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if should_follow_release_redirect(attempt.url().as_str(), attempt.previous().len()) {
+                attempt.follow()
+            } else {
+                attempt.error("Redirect target is not an allowed release URL")
+            }
+        }))
         .build()
 }
 
@@ -668,8 +702,8 @@ fn verify_installer_sha256(path: &Path, expected_sha256: Option<&str>) -> Result
     Ok(())
 }
 
-#[tauri::command]
-pub async fn download_release_installer(
+/// 真正干活的下载实现。单独拆出来是为了让外层命令能统一记录结果。
+async fn download_release_installer_inner(
     app_handle: tauri::AppHandle,
     download_url: String,
     file_name: String,
@@ -679,6 +713,14 @@ pub async fn download_release_installer(
     if is_managed_by_external_package_manager() {
         return Err("Installer download is not available for this distribution.".to_string());
     }
+
+    // FORK-MODIFICATION 2026-12-02：这个命令此前**一条日志都不打**，
+    // 失败时日志里什么都没有 —— 「点了升级没反应」因此完全无法诊断。
+    log::info!(
+        "app updater: installer download requested (file={}, url={})",
+        file_name,
+        download_url
+    );
 
     let validated_url = validate_download_url(&download_url)?;
     let safe_file_name = sanitize_download_file_name(&file_name)?;
@@ -796,6 +838,35 @@ pub async fn download_release_installer(
     Ok(dest_path.to_string_lossy().to_string())
 }
 
+/// 下载安装包的对外命令。
+///
+/// FORK-MODIFICATION 2026-12-02：把结果写进日志。失败时必须留下痕迹，
+/// 否则「点了升级没反应」在日志里等于什么都没发生。
+#[tauri::command]
+pub async fn download_release_installer(
+    app_handle: tauri::AppHandle,
+    download_url: String,
+    file_name: String,
+    progress_event_id: Option<String>,
+    expected_sha256: Option<String>,
+) -> Result<String, String> {
+    let outcome = download_release_installer_inner(
+        app_handle,
+        download_url,
+        file_name,
+        progress_event_id,
+        expected_sha256,
+    )
+    .await;
+
+    match &outcome {
+        Ok(path) => log::info!("app updater: installer download finished: {}", path),
+        Err(error) => log::error!("app updater: installer download failed: {}", error),
+    }
+
+    outcome
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -886,6 +957,52 @@ mod tests {
         assert_eq!(upgrade.0.tag, "v2.0.0-beta.2");
         assert_eq!(upgrade.1, "https://example.com/beta2.AppImage");
         assert_eq!(upgrade.2, "Sigma-File-Manager-2.0.0-beta.2-linux.AppImage");
+    }
+
+    #[test]
+    fn release_redirects_follow_allowed_update_hosts_only() {
+        // 白名单内：GitHub release 资产 CDN（github.com 的资产直链会 302 到这里）
+        assert!(should_follow_release_redirect(
+            "https://release-assets.githubusercontent.com/github-production-release-asset/1/setup.exe",
+            1
+        ));
+        assert!(should_follow_release_redirect(
+            "https://objects.githubusercontent.com/github-production-release-asset/123/asset?name=setup.exe",
+            1
+        ));
+
+        // 白名单内：**AFM 自己的发布域名**（鉴别力对照组 —— 只放行 GitHub 会把更新弄坏）
+        assert!(should_follow_release_redirect(
+            "https://www.aiec.fun/alpha-file-manager/Alpha_File_Manager_4.0.1_x64-setup.exe",
+            1
+        ));
+        assert!(should_follow_release_redirect(
+            "https://aiec.fun/alpha-file-manager/version.json",
+            1
+        ));
+        assert!(should_follow_release_redirect(UPDATE_MANIFEST_URL, 1));
+
+        // 白名单外的主机一律拒绝
+        assert!(!should_follow_release_redirect(
+            "https://example.com/setup.exe",
+            1
+        ));
+        assert!(!should_follow_release_redirect(
+            "https://aiec.fun.evil.com/setup.exe",
+            1
+        ));
+
+        // 非 HTTPS 一律拒绝
+        assert!(!should_follow_release_redirect(
+            "http://objects.githubusercontent.com/setup.exe",
+            1
+        ));
+
+        // 跳数达到上限就拒绝
+        assert!(!should_follow_release_redirect(
+            "https://objects.githubusercontent.com/setup.exe",
+            MAX_RELEASE_REDIRECTS
+        ));
     }
 
     #[test]

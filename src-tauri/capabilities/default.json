@@ -48,6 +48,9 @@
           "url": "https://github.com/**"
         },
         {
+          "url": "https://www.aiec.fun/**"
+        },
+        {
           "url": "ms-settings:*"
         }
       ]

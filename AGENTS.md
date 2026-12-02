@@ -24,6 +24,10 @@
 - **真机验收只用 `npm run tauri:build` 的打包产物**。`tauri dev` 下所有路由页内容区空白是已知特性（`RouterView` 已挂载但不渲染子组件），**不是缺陷**；在 dev 构建上做的界面验收结论一律作废。
 - 判断「结论必须真机才能成立」就**自己打包，不等用户开口**。判定条件：新功能缺界面证据、缺陷只有截图能确认、改了安装器/打包脚本（NSIS 钩子、内嵌资源、单实例守卫）。`tauri build` 很慢（Rust release + 打包）⇒ **早启动、丢后台**，同时做不占构建锁的活。
 - 后台构建**不许挂 stdout 管道**（`Tee-Object` / `| Select-String`）：管道一断，进程树跟着死，编译到一半被标 `Command aborted`、产物没落地。一律让 `.cmd` 内部 `> logfile 2>&1` 重定向到文件，再单独读文件看进度。
+- **打包只用 `.superpowers/sdd/build-fb4.cmd`**：它负责注入 MSVC、锁定 1.90 工具链、**预检标准库是否残缺**、把日志重定向到文件。**不要手搓 PATH 注入**（本机默认工具链是 stable，其标准库是残缺桩，见 §2.17）。
+- **门禁跑成一条命令**：`npm run check` 一条跑完 ts + eslint + stylelint + 单测 + changelog 校验。**不要把它拆成多个后台任务** —— 拆开会让后台任务数膨胀，而且「等一个」变成「等一堆」。
+- **等长任务只能查同一个任务号**：反复用 `task_output`（同一个 task_id）看进度，**不要每等一次就新开一条"等待"命令**；前台等待超过 60 秒会被系统自动转成**新的**后台任务，越等越多、收不了尾。
+- **有后台任务没到终态就不许收工这一轮**（真要挂长任务，先按运行时的 ack 机制登记 task_id 与截止时间）。
 - `.superpowers/sdd/*.cmd`、`*.ps1` **必须纯 ASCII**：`cmd.exe` 按系统 ANSI 代码页解析，中文会变乱码并被当成命令执行。
 - **`SFM_E2E_DATA_DIR` 只在 debug 构建生效**（`src-tauri/src/app_dirs.rs` 的覆盖是 `#[cfg(debug_assertions)]`，release 把它编译掉）。release 产物上做真机验收又不想动用户真实数据，只能「**备份真实文件 → 灌夹具 → 验收 → 恢复**」。真实数据在 `%APPDATA%\com.sigma-file-manager.app\user-data\`。
 - **恢复真实数据的顺序是「先杀进程 → 再 restore」**：应用退出时会把内存里的状态写回 `user-stats.json`，进程还在就会把真实文件再覆盖成夹具。restore 前必须确认 `Get-Process alpha-file-manager` 为空，恢复后核对字节数与条目数。
@@ -41,6 +45,17 @@
 - 单轮工具调用控制在 10 次以内；超过 20 次立刻停止逐步试探，改为一次取齐信息。
 - 根因已坐实、修复可逆的明显 bug，**直接按推荐方案修完汇报**，不把工程判断做成选择题。只有「删/覆盖用户数据、付费或对外发布、大量耗时或改变架构方向」才必须先问。
 
+#### 文档
+
+- **英文版 `README.md` 的文件列表里严禁出现中文**：文件/目录名一律用英文原名，需要解释时用英文括注。
+  唯一例外是顶部语言切换条里的「中文」二字（那是语言名，不是文件名）。
+  **机器校验**：`npm run verify:readme` 会扫描 `README.md`，语言切换条以外出现 CJK 字符即失败；
+  该脚本已并入 `npm run check`。**改 README 前先跑这条，不要靠肉眼**。
+- **改 README 章节顺序时中英文两份要一起改**：「AFM vs SFM vs Windows 资源管理器」对比章节
+  必须排在「版本升级说明（`What changed in x.y.z` / `x.y.z 改了什么`）」之前。
+- **在线升级的失败必须让用户看见**：升级链路（检查、下载、打开发行页）任何一步失败都要弹提示，
+  不能用 `void`、不 await、不 catch 这三种写法把异常吞掉 —— 吞掉的异常在用户那里就是「点了没反应」。
+
 ### 0.3 验证装置地图
 
 按「改了什么 → 跑什么 → 看什么」使用；除真机项外均可在仓库根执行。
@@ -50,7 +65,7 @@
 | `npm run ts`（`vue-tsc --build`） | 前端 TS + Vue SFC 类型 | 无 error | 终端 |
 | `npm run lint:eslint:check`（`eslint . --max-warnings 0`） | JS / TS / Vue 规范 | 0 warning；**error 数基线随提交漂移**，要比基线必须在 HEAD 上量（`git stash` → 跑 → `git stash pop`） | 终端 |
 | `npm run lint:stylelint:check` | `src/**/*.{css,vue}` | 0 warning | 终端 |
-| `npm run test:unit:run`（`node ./scripts/vitest-run.mjs run`） | Vitest 单元测试 | 全绿 | 终端 |
+| `npm run test:unit:run`（`node ./scripts/vitest-run.mjs run`） | Vitest 单元测试 | 全绿；脚本自动加 `--maxWorkers` 上限（`max(2, min(cpus-1, 8))`），防并行抢资源时 worker 崩溃 | 终端 |
 | `npm run check` | `ts` + `lint:check` + `test:unit:run` + `verify-changelog` | 全绿（本仓库默认提交前闸门） | 终端 |
 | `npm run check:win` | `check` 的真机 E2E 版（多跑 `test:e2e:webdriver`） | 全绿；首次需 `npm run test:e2e:webdriver:install-edge-driver` | 终端 |
 | `npm run verify-changelog` | CHANGELOG 与版本一致性 | 无差异 | 终端 |
@@ -63,7 +78,7 @@
 
 | 装置 | 用途 | 关键约束 |
 | --- | --- | --- |
-| `build-fb4.cmd` | 注入 MSVC / Rust 环境后打包 | 纯 ASCII；内部 `> log` 重定向，不挂管道 |
+| `build-fb4.cmd` | 注入 MSVC / Rust 环境后打包 | 纯 ASCII；内部 `> log` 重定向，不挂管道；**锁定 1.90 工具链 + 标准库残缺预检**（`libcore-*.rlib` < 20 MB ⇒ 退出码 3）；先跑 `build-fb4.cmd preflight` 秒级验工具链，详见 §2.17 |
 | `app-key.ps1` | `SendInput` 键鼠注入 | `INPUT` 必须 `[StructLayout(LayoutKind.Explicit, Size = 40)]`，否则 `SendInput` 静默返回 0；文本一律 `KEYEVENTF_UNICODE` 逐字符键入 |
 | `dash-accept-data.cjs backup\|seed\|restore` | release 验收的用户数据备份 / 灌入 / 恢复 | `backup` 语义是「文件不存在才建」，**不覆盖旧备份** ⇒ 必须看它打印的字节数 |
 | `afm-capture-only.ps1` | 只截主窗口 | 先 `SetProcessDPIAware()`；主窗口用 `EnumWindows` 取 class=`Tauri Window` 中可见且面积最大者，**不要**用 `Process.MainWindowHandle` |
@@ -880,6 +895,17 @@ AFM 确实不抢前台（聊天窗口还在前面），但**文件拖不进聊�
 - **同名节点会匹配错**。实测 `graphify explain "lib.rs"` 命中的是 TS 测试文件里的 Rust 源码字符串 `LIB_RS`，不是 `src-tauri/src/lib.rs`。名字有歧义时改用 `graphify query` 看候选，或用 MCP `get_node` 传精确 node id。
 - **`INFERRED` 边要人工复核**。图自己会在报告的 "Suggested Questions" 里追问「这些推断出来的关系对不对」；实测已出现把 ESLint 配置注释误判成引用 `DirEntry` 的 INFERRED 边。
 
+### 2.17 本机打包工具链的硬事实：必须用 1.90，stable 的标准库是残缺桩（2026-12-02 实测）
+
+- **本项目必须用 `1.90.0-x86_64-pc-windows-msvc`**。rustup 在 `F:\...\sigma-file-manager` 与 `...\src-tauri` 两个目录都 override 到 1.90.0（`rustup override list` 可查）。**不要按「版本号最高」挑工具链**。
+- **stable（rustc 1.97.1）的标准库是残缺桩**：其 `libcore-*.rlib` 只有 **2,314,352 B**，而 1.90.0 的同名文件是 **58,969,112 B**。用 stable 编译会报 `only metadata stub found for rlib dependency 'rustc_std_workspace_core'` + `can't find crate for 'std'`（251 条错误），**看起来像代码坏了，其实是工具链残缺**。
+- **鉴别法（要有鉴别力，不是 0 命中式断言）**：同一个 hello-world crate，**1.90 工具链 exit 0 / stable 工具链 exit 1**。只看错误信息容易被误判成代码问题。
+- **`Get-ChildItem toolchains | Sort-Object Name -Descending` 会骗人**：降序把 `stable-x86_64-pc-windows-msvc` 排在 `1.90.0-...` **前面**，本意「挑版本最高的」恰好挑中了坏的那个。正确做法是用 rustup override 指定的 1.90 路径。
+- **`.cargo\bin` 里没有 `cargo.exe`**（只有 `cargo-tauri.exe` / `rustup.exe` / `tauri.exe`）⇒「cargo 不在 PATH」不是没装，而是要用 rustup shim 路径。
+- **工具链目录名后缀不能写漏**：正确是 `1.90.0-x86_64-pc-windows-msvc`；写成 `1.90.0-x86_64-pc-windows`（少 `-msvc`）路径不存在 ⇒ **静默回退到默认工具链**（stable，残缺桩），于是「明明指定了 1.90 却还是报 std 找不到」。
+- **正解**：打包只走 `.superpowers/sdd/build-fb4.cmd`（锁定工具链 + 残缺预检 + 日志重定向），先跑 `build-fb4.cmd preflight` 秒级验工具链，**不要手搓 PATH 注入**。预检判据：`libcore-*.rlib` 体积 < 20 MB ⇒ 判为残缺桩，退出码 3 直接退出（不浪费十分钟编译）。
+- 完整复盘：`docs\postmortem-2026-12-02-interruption.md`。
+
 ### 2.3 孤儿 WebView2 进程会让下一次启动直接 panic（exit 101）
 
 - **症状**：应用启动即退，退出码 **101**，应用日志只到 `run: builder built, entering .run()`；
@@ -1134,10 +1160,12 @@ Windows 会弹「找不到」错误框，而那个错误框又会被当成新对
 ### A. 启动：只在本项目内、由用户指令激活
 
 1. **激活触发**：仅当用户在**本项目会话**内明确下达「启动接力链 / 继续接力 / 自动推进」指令时才可起链。**禁止**由项目外的监督会话代起本仓库的链，也**禁止**为别的项目起链时把本仓库顺带拉进来（跨项目起链会落进私有 workspace，读不到仓库）。
+
+**目标确认轮（B33）**：跑启动器之前，激活会话先核对目标（激活包 target 行 + 计划文档）。目标明确 ⇒ 直接进第 2 步；目标不明确（验收判据不可验证 / 范围有多解 / 与计划或家规矛盾 / 关键输入缺失）⇒ 只做**一轮** `ask_user` 确认（全部目标问题合并成一轮，不重复问适配三项）。用户确认后，把裁决**只追加**进计划文档的「目标确认（B33）」节（时间戳 + 用户裁决原文 + 确认后目标句），再以确认后的目标句作 `-Target` 跑启动器；一轮之后仍不明确、用户拒答或未答 ⇒ **不起链**，如实汇报。计划文档解析不出来 ⇒ 不创建（只有安装器可创建），停下要 `-PlanDoc`。链上各环仍**禁止提问、禁止改计划内容**；链中途新歧义照旧写 `blocked`。详见 `docs\AGENT-RELAY.md` §14。
 2. **起链必须走启动器**，不得手写 `session_create`：`pwsh -NoProfile -ExecutionPolicy Bypass -File "<仓库根>\docs\relay\start-relay.ps1" -Target "<目标批次>" -PlanDoc "<仓库相对路径的计划文档>" -MaxStages <N>`。启动器负责工作区校验、并发闸门、锁获取、台账初始化（只新建不覆写）、生成 `docs\relay\next-relay-prompt.txt`。
 3. **启动器退出码**：`0` 可起链（`content` = `docs\relay\next-relay-prompt.txt` 全文）；`2` 工作区非法；`3` 已有链在跑 / 存在 `in_progress` 阶段 / 台账耗尽或 blocked（**不得起环**，如实汇报）；`4` 锁拿不到（**不得起环**，另一会话正在跑）。
 4. **起环后转交锁**：拿到 `session_id` 立刻 `docs\relay\relay-lock.ps1 -Action adopt -SessionId <id>`；起环失败则 `-Action release`，不留死锁。
-5. **起环方式**：运行时 = `mcode`。Start the next link with the built-in `session_create` tool: pass only `agent_name` / `title` / `workspace_dir` (backslash absolute path) / `model` / `content`; never pass `effort` / `defer_first_turn` / `parent_session_id`. 起环参数、禁止字段与失败回滚一律以 `docs\relay\ACTIVATION-PROMPT.txt` 为准。
+5. **起环方式**：运行时 = `mcode`。Start the next link with the built-in `session_create` tool: pass only `agent_name` / `title` / `workspace_dir` (the exact backslash absolute path from `relay.json.host_workspace_dir`, copied byte for byte from the `workspace_dir` of one row of `project_list`) / `model` / `content`; never pass `project` (the host lowercases that argument before it looks the project row up and then inserts a NEW project row of its own, which files the chain under a second, nearly empty sidebar project and asks the human to confirm it) / `effort` / `defer_first_turn` / `parent_session_id`. 起环参数、禁止字段与失败回滚一律以 `docs\relay\ACTIVATION-PROMPT.txt` 为准。
 
 ### B. 每环自律
 
@@ -1149,4 +1177,5 @@ Windows 会弹「找不到」错误框，而那个错误框又会被当成新对
 11. **终态口径**：全部阶段完成且 `blocked_on` 无未结项 ⇒ 写 `status="done"`（`current_stage > max_stages` 是完成信号，不是故障）；命中停链条件且尚未完成 ⇒ 写 `status="blocked"`。不得自行加长 `max_stages`。
 12. `docs\relay.json` 的 `status` 改成 `running` 只有人能做。**agent 不得自行起链** —— 唯一例外是满足 §A 全部条件（用户在本项目内明确指令 + 启动器放行 + 拿到锁）。
 <!-- END RELAY-PORT -->
+
 

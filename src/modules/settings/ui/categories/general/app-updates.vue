@@ -13,6 +13,7 @@ import { SettingsItem } from '@/modules/settings';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { toast } from '@/components/ui/toaster';
 import { useUserSettingsStore } from '@/stores/storage/user-settings';
 import { usePlatformStore } from '@/stores/runtime/platform';
 import { useAppUpdater } from '@/modules/app-updater';
@@ -57,7 +58,15 @@ async function openReleasesPage() {
   // 更新渠道已迁到自建站。有检查结果时用清单里的 release_url，
   // 否则退回站点下载页 —— 它会渲染 version.json 的 history[]，即全部历史版本。
   const releaseUrl = updateInfo.value?.releaseUrl?.trim();
-  await openUrl(releaseUrl || externalLinks.updateChannelSiteUrl);
+
+  // FORK-MODIFICATION 2026-12-02：openUrl 被 Tauri 权限层拒绝时会 reject，
+  // 之前这里没有 catch，点击失败没有任何提示（用户看到的就是「点了没反应」）。
+  try {
+    await openUrl(releaseUrl || externalLinks.updateChannelSiteUrl);
+  }
+  catch (error) {
+    toast.error(error instanceof Error ? error.message : String(error));
+  }
 }
 
 const hasInstallerDownload = computed(
@@ -74,11 +83,18 @@ async function handleUpdateAcquireAction() {
     return;
   }
 
-  if (info.installerDownloadUrl && info.installerFileName) {
-    await downloadReleaseInstaller(info);
+  // FORK-MODIFICATION 2026-12-02：见 openReleasesPage 的说明，
+  // 这条路径上的任何失败都必须显式告诉用户，不能静默吞掉。
+  try {
+    if (info.installerDownloadUrl && info.installerFileName) {
+      await downloadReleaseInstaller(info);
+    }
+    else if (info.releaseUrl) {
+      await openUrl(info.releaseUrl);
+    }
   }
-  else if (info.releaseUrl) {
-    await openUrl(info.releaseUrl);
+  catch (error) {
+    toast.error(error instanceof Error ? error.message : String(error));
   }
 }
 </script>
