@@ -72,7 +72,7 @@ Copyright / Tags / Documentations）**与 3.23.0 逐字一致**。
 
 建档口径是「**只给真正投递过的版本建档**」（现状 69 tag / 14 个版本目录），
 门禁也只校验 `package.json` 的当前版本。补中间版本属无意义膨胀。
-**版本落差本身不是缺陷**；真正的问题是「上游投递停在 3.23.0」（见 §六）。
+**版本落差本身不是缺陷**；当时真正的问题是「上游投递停在 3.23.0」（见 §六；已由 §十二 闭合）。
 
 ---
 
@@ -172,11 +172,11 @@ kizemo.AlphaFileManager.locale.zh-CN.yaml    bytes=2450  bom=false crlf=false en
 
 ---
 
-## 六、对外投递现状（本批未做任何对外动作）
+## 六、对外投递现状（清单批次当时未做对外动作；PR 已于续批更新，见 §十二）
 
-- winget 上游 PR **#467381 仍 OPEN，清单版本停在 3.23.0**。
-  **投递 / 更新上游 PR 属对外动作，须用户当轮明确授权**（AGENTS.md 铁律）。
-  本批只做本地清单与门禁，**没有**投 PR、没有发评论。
+- ⚠️ **本条已被续批推翻，见 §十二**：用户随后当轮明确授权「更新上游PR到4.0.5」，
+  PR **#467381 已更新到 4.0.5**，fork 分支 head = `0f1a306f9b65a02993169fa767d3dbaef036ffa0`。
+  **投递 / 更新上游 PR 属对外动作，须用户当轮明确授权**（AGENTS.md 铁律）——该授权本轮已取得。
 - `0PandaDEV/awesome-windows` 要求 **≥50 stars** 且明文拒 AI 生成 PR；
   本仓 **stars=4 / forks=0** ⇒ 暂不可投。
 - AlternativeTo / LibHunt 被 Cloudflare 挡（只返回验证页）。
@@ -189,9 +189,12 @@ kizemo.AlphaFileManager.locale.zh-CN.yaml    bytes=2450  bom=false crlf=false en
 
 1. **没有装机实测、没有跑 `tauri build`**：本批零产品代码、零界面改动 ⇒ 不需要装机验收。
 2. **没有升版号、没有打 tag、没有发 Release、没有改站点。**
-3. **没有真的把 4.0.5 投给 winget 上游**（需授权，见 §六）。
-4. **没有验证「winget 客户端能按这份清单装上」**：本批只验证了清单格式与 sha/URL 一致性，
-   **未做** `winget install --manifest` 的本地安装实测。这是本批最大的未验证面。
+3. ~~没有真的把 4.0.5 投给 winget 上游~~ ⇒ **已被续批推翻**：用户当轮授权后已把 PR #467381 更新到 4.0.5，见 §十二。
+4. **没有验证「winget 客户端能按这份清单装上」**：清单批次只验证了格式与 sha/URL 一致性。
+   续批已补做 **`winget validate --manifest`（只读校验）并通过**（winget v1.29.380，
+   输出 `Manifest validation succeeded.`、`VALIDATE_EXIT=0`，见 §十二.3）；
+   但 **`winget install --manifest` 的本地安装实测仍未做**——它会改动本机已装的
+   Alpha File Manager，超出「更新上游 PR」的授权范围。**这仍是最大的未验证面。**
 5. **ORPHAN `3.14.1` 只记录不修**：远端只有 `v3.14.0`（`git ls-remote --tags origin 'refs/tags/v3.14*'` 实测），
    该目录清单的 `InstallerUrl` 指向**死 URL**。属历史本地未投递产物，超出本批最小修复范围。
 6. **测试数 4092→4093 的成因未查**（见 §4.3）。
@@ -220,8 +223,9 @@ kizemo.AlphaFileManager.locale.zh-CN.yaml    bytes=2450  bom=false crlf=false en
 
 ## 九、下一棒建议（按可执行性排序）
 
-1. **（需用户授权）把 winget 上游 PR #467381 更新到 4.0.5**，或按上游要求另开 PR。
-   本地清单已就绪、门禁已绿，缺的只是授权。
+1. ~~（需用户授权）把 winget 上游 PR #467381 更新到 4.0.5~~ ⇒ **已完成，见 §十二**。
+   接下来是**等待**：上游 Azure 校验流水线跑完 + **microsoft/winget-pkgs 版主（社区志愿者）审批**。
+   两者都不在本地可控范围内；**不要**为了催审而重复发评论。
 2. **（需用户授权/在场）本地 `winget install --manifest` 实测**，闭合 §七.4 的未验证面。
 3. **（纯本地、无风险）顺手项**：`check-manifest.mjs` 头注释 `.cjs` → `.mjs`；
    给该脚本的两处「空集合照样 ok」弱点加 `texts.length === 4` 前置断言，让判绿更有鉴别力。
@@ -274,3 +278,157 @@ kizemo.AlphaFileManager.locale.zh-CN.yaml    bytes=2450  bom=false crlf=false en
   （属 PractiLog）。本批按用户长期偏好**跳过**它，只认本仓库 `docs/` 台账。
 - 结论只写进本仓库 `docs/`；指针用相对仓库根或全路径写法。
 - 判断「还有哪些没做完」**只认** `docs/open-items-2026-11-24.md`。
+## 十二、续批 · 上游 PR #467381 已更新到 4.0.5（用户当轮授权；本节推翻 §六 / §七.3 / §九.1）
+
+> **授权来源**：用户本轮原话「授权更新上游PR到4.0.5」。这就是 AGENTS.md 铁律要求的「当轮明确授权」。
+> 授权范围**仅限更新该上游 PR**；**未**授权升版号 / 打 tag / 发 Release / 改站点 / 在本机安装软件。
+> 本节自带全部真值，下一棒无需回翻对话或摘要。
+
+### 12.1 裁决：原地更新，不另开 PR、不关旧 PR
+
+写前只读核实（`gh api`，凭据来自本机已登录的 `gh` CLI，账号 **kizemo**，对话中不出现任何 token）：
+
+- `repos/microsoft/winget-pkgs/pulls/467381`：`state=open`、`merged=false`、`user=kizemo`、
+  `head_repo=kizemo/winget-pkgs`、`head_ref=new-package-kizemo-alphafilemanager-3.9.0`、
+  `base_ref=master`、推送前 `head_sha=97dbe988e35661b28872204a23721fae172019cc`、
+  `commits=20`、`changed_files=4`、`created_at=2026-11-01T02:18:33Z`、`mergeable_state=blocked`。
+- 推送前标签 = **`Azure-Pipeline-Passed` / `Validation-Completed` / `New-Package`**。
+  `New-Package` ⇒ 这是**首次提交**，包还没进 winget。
+- `search/issues?q=repo:microsoft/winget-pkgs+is:pr+author:kizemo+is:open` ⇒ **total_count=1**，就是 467381。
+- `pulls/467381/reviews?per_page=100` ⇒ **空**，无人工评审。
+- 最近评论显示：11-26 曾因「more than one manifest」被 bot 判错、已由用户修掉；
+  最后一条 bot 说 check-in policies require a moderator to approve PRs from the community
+  ⇒ **自 11-26 起就在等版主审批**。
+
+⇒ 正确姿势是**替换版本目录、保持恰好一个版本目录**。分支名里的 `3.9.0` 是历史遗留字符串，
+**不影响内容**，刻意不改名（改 head 分支名会断开 PR）。
+
+### 12.2 通道：GitHub Git Data API，不 clone
+
+winget-pkgs 体量巨大，clone 既慢又可能污染 sigma 仓库写集。改用
+**blobs → tree → commit → update ref** 四步，一次提交同时「删 4 个 3.23.0 文件 + 加 4 个 4.0.5 文件」，
+`force=false`（快进，非强推）。脚本 `.superpowers/sdd/b99-winget-pr.mjs`（7,319 B，纯 ASCII，`check` / `push` 双模式）。
+
+`check` 模式（只读）实测：`BASE_TREE=41a80a208c26d3229b633420b5c3b77a09fa463a`、
+推送前 `HEAD_SUBJECT=Drop superseded 3.9.1 manifest in favour of 3.23.0`、
+`BRANCH_VERSION_DIRS=["3.23.0"]`、`TO_DELETE=4`、`URL_MATCH=true`；
+远端资产 `Alpha_File_Manager_4.0.5_x64-setup.exe` 的 `size=46966256`、
+`digest=sha256:d9cd296127a465c0ad5d18e97b31cd547ad392ded92db9cc13dd73ed7ab4f8c9`、`state=uploaded`。
+
+**落盘时从盘上重新回读的字节层真值**（不抄摘要）：
+
+- `kizemo.AlphaFileManager.yaml` = **292 B**, sha256 `5b747c2a103e933fceaa77d30bf2ff022dd887d07904e2e17b7346e028d16384`
+- `kizemo.AlphaFileManager.installer.yaml` = **700 B**, sha256 `d7c87216468473ec32657037793f7c4ad59ed789649c7c43d942015e1668f509`
+- `kizemo.AlphaFileManager.locale.en-US.yaml` = **3413 B**, sha256 `54d55ae388b35e5b5602c70b465603ad7411748554238b9a6f6cfddf3af75bb1`
+- `kizemo.AlphaFileManager.locale.zh-CN.yaml` = **2450 B**, sha256 `e99474aefa39edf9f08de306766eec05ac0390789bdc1c5300313e7b3845ae24`
+- `release/Alpha File Manager_4.0.5_x64-setup.exe` = **46966256 B**, sha256 `D9CD296127A465C0AD5D18E97B31CD547AD392DED92DB9CC13DD73ED7AB4F8C9`
+
+清单 `InstallerSha256` 与本地 exe 实际 sha **逐字相符**（脚本内断言，不符即抛）。
+
+### 12.3 本地 `winget validate` 通过（只读，不安装）
+
+- 本机 winget **可用**：`C:\Users\Duanyi\AppData\Local\Microsoft\WindowsApps\winget.exe`，
+  **v1.29.380**；`Get-AppxPackage Microsoft.DesktopAppInstaller` ⇒ `1.29.379.0 Status=Ok`。
+  ⇒ **推翻旧 PR 正文里「winget alias 未注册」的说法**。
+- `winget validate --manifest <4.0.5 目录> --disable-interactivity` ⇒
+  **`VALIDATE_EXIT=0`**、输出 **`Manifest validation succeeded.`**，
+  日志落盘 `.superpowers/sdd/b99-winget-validate.txt`（不入库）。
+- **刻意不跑 `winget install --manifest`**：它会改动本机已装的 Alpha File Manager，
+  超出「更新上游 PR」的授权范围。PR checklist 的 install 项**保持未勾**并写明原因。
+
+### 12.4 推送结果（`push` 模式，`PUSH_EXIT=0`）
+
+| 对象 | sha |
+| --- | --- |
+| blob · installer | `01c4546dd6f62c5b06a27ab14993dbde895dcee9` |
+| blob · locale.en-US | `247db03377a439d577e57749388dba82c1bf08df` |
+| blob · locale.zh-CN | `d025532bcf1d244a8189eb7f3089a83165620078` |
+| blob · version | `d8bb65743158305581725910a3290670ccc3ff61` |
+| new tree | `25a7dcc6fcef1a146a67e710a50dd8b72d8abe76` |
+| **new commit** | **`0f1a306f9b65a02993169fa767d3dbaef036ffa0`** |
+
+`REF_NOW=0f1a306f9b65a02993169fa767d3dbaef036ffa0`（分支 `new-package-kizemo-alphafilemanager-3.9.0`）。
+提交标题 `New package: kizemo.AlphaFileManager version 4.0.5`（英文，符合本仓提交标题语言闸门）。
+
+**推送后独立回读上游**（`gh api`，非脚本自证）：
+`state=open`、`merged=false`、`mergeable_state=blocked`、`head_sha=0f1a306f…`、
+`commits=21`（20→21）、`changed_files=4`、`FILE_COUNT=4`，四个文件全部 `added` 且路径均为
+`manifests/k/kizemo/AlphaFileManager/4.0.5/`；**3.23.0 四个文件已从 PR 消失**。
+
+### 12.5 PR 正文与版主说明评论（同属「更新该 PR」授权范围）
+
+写前发现**正文严重过时**：仍写 Version **3.9.0**、Installer `Alpha_File_Manager_3.9.0_x64-setup.exe`、
+SHA `EC0EDA4D305A0CD2A4E1E002DDA045DF9D3BDFF0D31D1388AF010F81535FEB05`，
+且自指「supersedes the earlier 3.5.1 pull request (#467381), which is closed in favour of this one」
+（**自己引用自己**，明显错误）；checklist 的 validate / install 两项均未勾。
+
+⇒ 一并订正。脚本 `.superpowers/sdd/b99-pr-body.mjs`（3,134 B，纯 ASCII）+
+UTF-8 载荷 `.superpowers/sdd/b99-pr-body.md`（**4,825 B**，全英文，脚本内置 CJK 断言）。
+执行结果 `BODY_SCRIPT_EXIT=0`：
+
+- `BODY_BYTES=4825`、`TITLE_NOW=New package: kizemo.AlphaFileManager version 4.0.5`
+- `BODY_HAS_405=true`、**`BODY_HAS_OLD_SHA=false`**、**`BODY_HAS_390=false`**（旧版本与旧 SHA 已彻底清除）
+- 版主说明评论已发：**https://github.com/microsoft/winget-pkgs/pull/467381#issuecomment-7368107309**
+  （内容：本次刷新到 4.0.5、仍恰好一个版本目录、SHA 与已发布资产 digest 相符、
+  本地 validate 通过而 install 刻意未跑、正文已订正、安装包未签名、请版主有空时看一下）
+- 新正文如实写明：**安装包未代码签名**（fork 无签名证书），若上游要求签名须发布方先解决。
+
+### 12.6 上游校验流水线与标签真值（⚠️ 旧标签不可引用）
+
+**采样时刻 `2026-12-03T04:58:42Z`（盘上时钟；本链文档命名沿用 2026-12-04 约定）。**
+针对新 head `0f1a306f9b65a02993169fa767d3dbaef036ffa0` 的 `check-runs` 真值（`gh api repos/microsoft/winget-pkgs/commits/<sha>/check-runs`，只取编号项与 `license/cla`，其余为 skipped 的内部子步骤）：
+
+| 检查项 | status | conclusion |
+| --- | --- | --- |
+| `license/cla` | completed | success |
+| `01. Pull Request Validation` | completed | success |
+| `02. Manifest Validation` | completed | success |
+| `03. URLs Validation` | completed | success |
+| `04. URL Domain Validation` | completed | success |
+| `05. Manifest Policy Validation` | completed | success |
+| `06. Catalog Content Verification` | completed | success |
+| `07. Installers Scan` | in_progress | null |
+| `08. Installation Validation` | queued | null |
+| `09. Installer Metadata Validation` | queued | null |
+| `10. Validation Completed` | queued | null |
+
+PR 标签此刻只有 `New-Package`。**推送新提交后，旧的 `Azure-Pipeline-Passed` 与 `Validation-Completed` 已被上游清空**（那两个标签是针对 3.23.0 的旧 head，不能拿来当 4.0.5 的通过凭据）。
+
+**因此本轮的诚实结论是：4.0.5 的清单已通过上游前六道校验（含 Manifest / URLs / Policy / Catalog），但安装包扫描、安装验证、元数据验证与总校验尚未跑完，`Azure-Pipeline-Passed` / `Validation-Completed` 尚未回来 ⇒ 不能声称「4.0.5 已通过上游全部校验」，更不能声称已合并。** `mergeable_state` 仍为 `blocked`，最终合并须 microsoft/winget-pkgs 版主（社区志愿者）审批，非本地可控。
+
+下一棒复跑这一条即可拿到最新真值（不要引用本表的旧采样）：
+
+```powershell
+gh api 'repos/microsoft/winget-pkgs/commits/0f1a306f9b65a02993169fa767d3dbaef036ffa0/check-runs?per_page=100' --jq '.check_runs[] | select(.name | test("^[0-9][0-9]\\.|^license")) | .name + " | " + .status + " | " + (.conclusion // "null")'
+gh api repos/microsoft/winget-pkgs/pulls/467381 --jq '.labels[].name'
+```
+
+### 12.7 诚实边界（续批没做的事）
+
+1. **`winget install --manifest` 本地安装实测仍未做**（理由见 12.3）⇒ 最大未验证面未闭合。
+2. **没有升版号、没有打 tag、没有发 Release、没有改站点、没有动 `release/` 顶层安装包**。
+3. **没有合并 PR、也无法合并**：`mergeable_state=blocked`，最终须 microsoft/winget-pkgs
+   **版主（社区志愿者）审批**，非本地可控。
+4. **没有 clone winget-pkgs**，全程走 API；sigma 仓库写集未被污染。
+5. 上一批登记的 **测试数 4092→4093 成因未查**、**ORPHAN `3.14.1` 死 URL**、
+   **`check-manifest.mjs` 头注释 `.cjs` 与两处「空集合照样 ok」弱点** —— 续批**均未碰**，仍留下一棒。
+
+### 12.8 复现命令（PowerShell 7；`--jq` 一律单引号）
+
+```powershell
+$repo='F:\soft\00selfmade\filemanager\sigma-file-manager'
+gh api repos/microsoft/winget-pkgs/pulls/467381 --jq '{state,title,merged,mergeable_state,head_sha:.head.sha,changed_files,commits}'
+gh api 'repos/microsoft/winget-pkgs/pulls/467381/files?per_page=100' --jq '.[] | .status + " " + .filename'
+gh api repos/microsoft/winget-pkgs/pulls/467381 --jq '.labels[].name'
+gh api 'repos/microsoft/winget-pkgs/commits/0f1a306f9b65a02993169fa767d3dbaef036ffa0/check-runs?per_page=100' --jq '.check_runs[] | .name + " | " + .status + " | " + (.conclusion // "null")'
+$mdir="$repo\docs\winget\manifests\k\kizemo\AlphaFileManager\4.0.5"
+winget validate --manifest $mdir --disable-interactivity
+node "$repo\.superpowers\sdd\b99-winget-pr.mjs" check   # 只读；push 模式会真的写上游，须当轮授权
+```
+
+### 12.9 下一棒（续批之后）
+
+1. **等待 + 回读**：流水线跑完后回读 `check-runs` 与 PR 标签；若判错，按 bot 给出的具体原因修清单再推。
+   **不要**重复发催审评论。
+2. **（需用户授权/在场）`winget install --manifest` 实测**，闭合 12.7.1。
+3. 其余仍卡用户侧的 OPEN 项见 §九.3–§九.6，续批未碰。
