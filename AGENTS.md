@@ -47,10 +47,18 @@
 
 #### 文档
 
-- **英文版 `README.md` 的文件列表里严禁出现中文**：文件/目录名一律用英文原名，需要解释时用英文括注。
+- **英文版 `README.md` 与一切对外英文文档严禁出现中文**：文件/目录名一律用英文原名，需要解释时用英文括注。
   唯一例外是顶部语言切换条里的「中文」二字（那是语言名，不是文件名）。
   **机器校验**：`npm run verify:readme` 会扫描 `README.md`，语言切换条以外出现 CJK 字符即失败；
   该脚本已并入 `npm run check`。**改 README 前先跑这条，不要靠肉眼**。
+- **GitHub 仓库页「文件列表」第二列严禁出现中文**：那一列（Latest commit）显示的是每个路径
+  **最后一次提交的标题**，所以**提交信息标题必须用英文**。
+  2026-12-04 用户在仓库首页看到「又出现两处中文」，根因就是提交标题写了中文
+  （当时渲染中文的根目录行：`.gitignore` / `eslint.config.ts` / `vitest.config.ts`），
+  **不是 README 正文里的表格**——README 当时是干净的。
+  **机器校验**：`npm run verify:commit-subject-language` 扫 `HEAD` 全历史提交标题 +
+  暂存区待提交标题，出现 CJK 即失败（只有登记在脚本 `LEGACY` 名单里的历史遗留提交放行）；
+  该脚本已并入 `npm run check`。**提交前先跑这条，不要靠肉眼。**
 - **改 README 章节顺序时中英文两份要一起改**：「AFM vs SFM vs Windows 资源管理器」对比章节
   必须排在「版本升级说明（`What changed in x.y.z` / `x.y.z 改了什么`）」之前。
 - **在线升级的失败必须让用户看见**：升级链路（检查、下载、打开发行页）任何一步失败都要弹提示，
@@ -66,9 +74,12 @@
 | `npm run lint:eslint:check`（`eslint . --max-warnings 0`） | JS / TS / Vue 规范 | 0 warning；**error 数基线随提交漂移**，要比基线必须在 HEAD 上量（`git stash` → 跑 → `git stash pop`） | 终端 |
 | `npm run lint:stylelint:check` | `src/**/*.{css,vue}` | 0 warning | 终端 |
 | `npm run test:unit:run`（`node ./scripts/vitest-run.mjs run`） | Vitest 单元测试 | 全绿；脚本自动加 `--maxWorkers` 上限（`max(2, min(cpus-1, 8))`），防并行抢资源时 worker 崩溃 | 终端 |
-| `npm run check` | `ts` + `lint:check` + `test:unit:run` + `verify-changelog` | 全绿（本仓库默认提交前闸门） | 终端 |
+| `npm run check` | `ts` + `lint:check` + `test:unit:run` + `verify-changelog` + `verify:readme` + `verify:changelog-language` + `verify:commit-subject-language` + `verify:sandbox` | 全绿（本仓库默认提交前闸门） | 终端 |
 | `npm run check:win` | `check` 的真机 E2E 版（多跑 `test:e2e:webdriver`） | 全绿；首次需 `npm run test:e2e:webdriver:install-edge-driver` | 终端 |
 | `npm run verify-changelog` | CHANGELOG 与版本一致性 | 无差异 | 终端 |
+| `npm run verify:readme` | 英文版 README 正文里的 CJK | 语言切换条以外 0 个 CJK | 终端 |
+| `npm run verify:changelog-language` | 根 `CHANGELOG.md` 里的 CJK（无豁免） | 0 个 CJK | 终端 |
+| `npm run verify:commit-subject-language` | `HEAD` 全历史提交标题 + 暂存区待提交标题里的 CJK（GitHub 仓库页「文件列表」第二列） | 0 个 CJK | 终端 |
 | `npm run check:winget` | winget manifest 合法性 | 无报错 | 终端 |
 | `npm run tauri:build` | **真机验收的唯一合法产物** | 构建成功，安装包落到 `release/`（末尾脚本只复制、**不上传**） | `release/` |
 | `npm run release:verify` / `npm run verify:publish-quarantine` | 发布物完整性 / 隔离校验 | 无异常 | 终端 |
