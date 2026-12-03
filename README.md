@@ -228,6 +228,15 @@ they compare.
 | ![Dashboard quick access](docs/screenshots/afm-dashboard-hero-light-en.png) | **Quick Access** — favourites grouped by category, with thumbnails, sizes and relative times |
 | ![Dashboard cards](docs/screenshots/afm-dashboard-card-enrichment-en.png) | **Dashboard cards** — name, size and path on top, type and item count below, with drag, reorder and edit shortcuts on every card |
 
+### What changed in 4.0.6
+
+| | | |
+|---|---|---|
+| 📦 | **A published release can no longer stay a draft** — publishing now sets the title explicitly, publishes immediately and reads back the draft state, name and publish time, so the download page can never point at a version GitHub has not actually published |
+| 📖 | **Release notes on the download channels are English** — the notes attached to the GitHub release were carried over in Chinese; they now read in English like the rest of the English documentation |
+| ✅ | **Version consistency is checked before publishing** — the package manifest, the update history and the winget manifest have to agree on the version, and the update history must carry an entry for the version being shipped |
+| 📥 | **The winget manifest is refreshed with each release** — re-checked against the published installer and passing winget's own validation; the submission is still under review upstream, so `winget install` is not available yet |
+
 ### What changed in 4.0.5
 
 | | | |
