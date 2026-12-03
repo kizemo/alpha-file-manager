@@ -3,17 +3,15 @@
 
 ## [4.0.6] - December 2026
 
-**Summary:** A maintenance release. The application itself behaves exactly as it did in 4.0.5 - no new feature, no fix and no behaviour change is included. What changed is the publishing side: a GitHub release can no longer be left sitting unpublished, the notes attached to it are written in English, and every release is checked for version consistency before anything goes out. The Windows Package Manager (winget) manifest has been refreshed as well and is still under review upstream.
+**Summary:** A maintenance release. The application itself behaves exactly as it did in 4.0.5 - no new feature, no fix and no behaviour change is included. What landed after 4.0.5 is repository tooling: commit subjects are now required to be written in English, and the Windows Package Manager (winget) manifests for the shipped version are tracked in this repository and checked against the published installer. The upstream winget submission is still waiting for review.
 
 ### What changed
 
-**Fixed** **A published release could stay a draft on GitHub** - The publishing script created the GitHub release without an explicit title and without clearing the draft flag, so the download page could already point at a new version while GitHub had not actually published it. Publishing now always sets the title, publishes immediately, and reads back the draft state, the name and the publish time; if any of the three is wrong the run fails instead of reporting success.
+**Added** **Commit subjects must be written in English** - A new gate, `verify:commit-subject-language`, is part of `npm run check`. It reads every commit subject in the repository history plus the subjects staged for the next commit, and fails if any of them carries Chinese text. The subject is the one line other people see in `git log`, in the GitHub commit list and in release tooling, so it now follows the same English-only rule as the README and this changelog.
 
-**Changed** **The notes on the download channels are written in English** - The release notes attached to the GitHub release were carried over in Chinese. They are now written in English, like the rest of the English documentation, so an English reader no longer meets a whole page in a language they did not ask for.
+**Added** **The winget manifests for the shipped version are tracked in the repository** - The four manifests that describe this app to the Windows Package Manager now live under `docs/winget/manifests/` for each published version. `npm run check:winget` reads them and verifies the package identifier, the version, the download address and the SHA-256 against the installer that is actually in `release/`. Before this, the check had no manifest for the current version to read.
 
-**Changed** **Version consistency is checked before anything is published** - The version in the package manifest, the entry in the update history and the version in the winget manifest now have to agree, and the update history has to carry an entry for the version being shipped. A release that fails any of those checks stops before it reaches the download page.
-
-**Changed** **The winget manifest is refreshed along with the release** - The manifest that describes this app to the Windows Package Manager had fallen behind the published version. It has been refreshed and re-checked against the published installer - address, size and checksum - and it passes winget's own manifest validation. The submission is still waiting for review in the upstream repository, so `winget install kizemo.AlphaFileManager` does not work yet; download from the website or from GitHub Releases in the meantime.
+**Changed** **The local winget manifests are refreshed to 4.0.6** - The manifests in this repository have been re-checked against this release's installer and refreshed to 4.0.6. The pull request in microsoft/winget-pkgs (#467381) still describes 4.0.5 and is waiting for a moderator, so `winget install kizemo.AlphaFileManager` does not work yet; download from the website or from GitHub Releases in the meantime.
 
 ## [4.0.5] - December 2026
 

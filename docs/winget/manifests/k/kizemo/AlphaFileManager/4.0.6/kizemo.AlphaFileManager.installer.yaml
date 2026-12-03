@@ -8,7 +8,7 @@ Installers:
   InstallerType: nullsoft
   Scope: machine
   InstallerUrl: https://github.com/kizemo/alpha-file-manager/releases/download/v4.0.6/Alpha_File_Manager_4.0.6_x64-setup.exe
-  InstallerSha256: 092171D96AE9AA7575C5F1F279D50FE80FC4B1C3FB41C3836712874C2CF579FF
+  InstallerSha256: BD1ABB417AFA741B94573E7C2A05C5E4BCEB0F1BBC54CD3CF59C38D5C97239E5
   ProductCode: Alpha File Manager
   UpgradeBehavior: install
   ElevationRequirement: elevatesSelf

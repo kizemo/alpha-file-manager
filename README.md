@@ -232,10 +232,9 @@ they compare.
 
 | | | |
 |---|---|---|
-| 📦 | **A published release can no longer stay a draft** — publishing now sets the title explicitly, publishes immediately and reads back the draft state, name and publish time, so the download page can never point at a version GitHub has not actually published |
-| 📖 | **Release notes on the download channels are English** — the notes attached to the GitHub release were carried over in Chinese; they now read in English like the rest of the English documentation |
-| ✅ | **Version consistency is checked before publishing** — the package manifest, the update history and the winget manifest have to agree on the version, and the update history must carry an entry for the version being shipped |
-| 📥 | **The winget manifest is refreshed with each release** — re-checked against the published installer and passing winget's own validation; the submission is still under review upstream, so `winget install` is not available yet |
+| 📝 | **Commit subjects must be English** — a new `verify:commit-subject-language` gate in `npm run check` reads every subject in the history and in the staged commit, and fails on Chinese text |
+| 📦 | **winget manifests are tracked per version** — the four manifests live under `docs/winget/manifests/`, and `npm run check:winget` verifies the identifier, version, download URL and SHA-256 against the installer in `release/` |
+| 📥 | **Local manifests refreshed to 4.0.6** — the upstream pull request (microsoft/winget-pkgs#467381) still describes 4.0.5 and awaits moderator review, so `winget install` is not available yet |
 
 ### What changed in 4.0.5
 
