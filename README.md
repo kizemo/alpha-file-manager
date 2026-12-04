@@ -10,6 +10,8 @@
 [![License](https://img.shields.io/badge/license-GPL--3.0-70b59d.svg)](./LICENSE.md)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-70b59d.svg)](https://github.com/kizemo/alpha-file-manager/releases)
 
+![Alpha File Manager](./.github/media/readme-top.jpg)
+
 <h1>
   <img valign="middle" src="./.github/media/alpha-file-manager-logo.png" width="56px" alt="Alpha File Manager">
   &nbsp;&nbsp;Alpha File Manager
